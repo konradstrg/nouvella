@@ -12,16 +12,22 @@
 .swiftpm/
 migrate_working_dir/
 
+# Secrets & local environment files
+.env
+.env.local
+.env.*.local
+*.p8
+*service-account*.json
+
+# Supabase local CLI state
+supabase/.temp/
+supabase/.branches/
+
 # IntelliJ related
 *.iml
 *.ipr
 *.iws
 .idea/
-
-# The .vscode folder contains launch configuration and tasks you configure in
-# VS Code which you may wish to be included in version control, so this line
-# is commented out by default.
-#.vscode/
 
 # Flutter/Dart/Pub related
 **/doc/api/
@@ -31,7 +37,9 @@ migrate_working_dir/
 .pub-cache/
 .pub/
 /build/
+client/build/
 /coverage/
+client/coverage/
 
 # Symbolication related
 app.*.symbols
@@ -43,6 +51,9 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+client/android/app/debug
+client/android/app/profile
+client/android/app/release
 
 # Widget Preview related
 .widget_preview/

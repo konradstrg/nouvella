@@ -1,0 +1,54 @@
+# Supabase local development configuration for WidgetSketch (Nouvella)
+# Docs: https://supabase.com/docs/guides/cli/config
+
+project_id = "widgetsketch-local"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "storage", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+shadow_port = 54320
+major_version = 15
+
+[studio]
+enabled = true
+port = 54323
+api_url = "http://127.0.0.1"
+
+[storage]
+enabled = true
+# Limit encrypted blob uploads to 2 MiB (sketches & thumbnails should stay small for home widgets)
+file_size_limit = "2MiB"
+
+[auth]
+enabled = true
+site_url = "http://127.0.0.1:3000"
+additional_redirect_urls = ["nouvella://auth-callback"]
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+refresh_token_reuse_interval = 10
+# Required for pseudonymous/anonymous onboarding without email/phone collection
+enable_anonymous_sign_ins = true
+enable_signup = true
+
+[auth.email]
+enable_signup = true
+double_confirm_changes = true
+enable_confirmations = false
+
+[edge_runtime]
+enabled = true
+policy = "per_worker"
+inspector_port = 8083
+
+[functions.push-notify]
+verify_jwt = true
+
+[functions.cleanup-expired]
+# Invoked by pg_cron / external scheduler using a shared CRON_SECRET header
+verify_jwt = false
