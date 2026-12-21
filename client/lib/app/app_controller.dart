@@ -17,8 +17,8 @@ import 'package:nouvella/features/widgets_sync/supabase_backend_adapter.dart';
 
 typedef BackendAdapterFactory = BackendAdapter Function(ServerConfig config);
 
-/// Central state controller coordinating server config, auth/device setup,
-/// circles, E2EE send/sync, and voluntary supporter status.
+/// Central state controller coordinating self-hosted server configuration,
+/// auth/device setup, circles & invites, E2EE send/sync, and local persistence.
 class AppController extends ChangeNotifier {
   AppController({
     ServerConfigStore? configStore,
@@ -32,7 +32,8 @@ class AppController extends ChangeNotifier {
   })  : _configStore = configStore ?? SharedPrefsServerConfigStore(),
         _secureStorage = secureStorage ?? FlutterSecureStorageAdapter(),
         _cipherService = cipherService ?? X25519AesGcmCipherService(),
-        _localWidgetStore = localWidgetStore ?? InMemoryLocalWidgetStore(),
+        _localWidgetStore = localWidgetStore ??
+            (kIsWeb ? InMemoryLocalWidgetStore() : FileLocalWidgetStore()),
         _homeWidgetBridge = homeWidgetBridge ?? const NativeHomeWidgetBridge(),
         supporterBillingService =
             supporterBillingService ?? MockSupporterBillingService(),
@@ -53,9 +54,10 @@ class AppController extends ChangeNotifier {
   AuthService? _authService;
   RelaySyncService? _syncService;
 
-  ServerConfig _serverConfig = ServerConfig.defaults();
+  ServerConfig? _serverConfig;
   bool _initialized = false;
   bool _busy = false;
+  bool _offlinePreview = false;
   String? _statusMessage;
   List<Circle> _circles = const <Circle>[];
   String? _selectedCircleId;
@@ -64,8 +66,11 @@ class AppController extends ChangeNotifier {
 
   bool get isInitialized => _initialized;
   bool get isBusy => _busy;
-  ServerConfig get serverConfig => _serverConfig;
-  bool get isLocalDemoMode => _backend is InMemoryBackendAdapter;
+  ServerConfig? get serverConfig => _serverConfig;
+  bool get hasActiveWorkspace => _serverConfig != null || _offlinePreview;
+  bool get isOfflinePreview => _offlinePreview;
+  bool get isConnected =>
+      !_offlinePreview && _backend != null && _authService?.session != null;
   String? get statusMessage => _statusMessage;
   AuthSession? get session => _authService?.session;
   DeviceRegistration? get device => _authService?.device;
@@ -80,9 +85,6 @@ class AppController extends ChangeNotifier {
   SyncReport? get lastSyncReport => _lastSyncReport;
 
   static BackendAdapter _defaultBackendFactory(ServerConfig config) {
-    if (config.isPlaceholderDemo) {
-      return InMemoryBackendAdapter(serverConfig: config);
-    }
     return SupabaseBackendAdapter(serverConfig: config);
   }
 
@@ -90,8 +92,15 @@ class AppController extends ChangeNotifier {
     _setBusy(true);
     try {
       await _homeWidgetBridge.initialize();
+      await _localWidgetStore.pruneExpired();
+      _inboxMessages = await _localWidgetStore.listValid();
+
       _serverConfig = await _configStore.load();
-      await _wireBackend(_serverConfig);
+      if (_serverConfig != null) {
+        await _wireBackend(_backendFactory(_serverConfig!), offline: false);
+      } else {
+        _statusMessage = 'Kein Supabase-Server konfiguriert.';
+      }
     } catch (e) {
       _statusMessage = 'Verbindung fehlgeschlagen: $e';
     } finally {
@@ -100,10 +109,12 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> _wireBackend(ServerConfig config) async {
+  Future<void> _wireBackend(
+    BackendAdapter backend, {
+    required bool offline,
+  }) async {
     await _backend?.dispose();
 
-    final backend = _backendFactory(config);
     final authService = AuthService(
       backend: backend,
       keyManager: _keyManager,
@@ -120,18 +131,32 @@ class AppController extends ChangeNotifier {
     _backend = backend;
     _authService = authService;
     _syncService = syncService;
+    _offlinePreview = offline;
 
     await authService.initializeDevice();
     _circles = await backend.listCircles();
-    if (_circles.isEmpty && isLocalDemoMode) {
-      final demoCircle = await backend.createCircle(localName: 'Paar / Demo-Kreis');
-      _circles = <Circle>[demoCircle];
+    if (_circles.isEmpty && offline) {
+      final localCircle = await backend.createCircle(localName: 'Offline-Kreis');
+      _circles = <Circle>[localCircle];
     }
     _selectedCircleId = _circles.isNotEmpty ? _circles.first.id : null;
     _inboxMessages = await syncService.loadValidLocalMessages();
-    _statusMessage = isLocalDemoMode
-        ? 'Lokaler Demo-Modus aktiv (Custom Supabase-URL in den Einstellungen konfigurierbar).'
-        : 'Verbunden mit ${config.normalizedUrl}';
+    _statusMessage = offline
+        ? 'Offline-Vorschau aktiv (keine Serververbindung).'
+        : 'Verbunden mit ${backend.serverConfig.normalizedUrl}';
+  }
+
+  /// Explicit opt-in offline preview mode (never auto-triggered by a fake URL).
+  Future<void> startOfflinePreview() async {
+    _setBusy(true);
+    try {
+      await _wireBackend(InMemoryBackendAdapter(), offline: true);
+    } catch (e) {
+      _statusMessage = 'Offline-Vorschau konnte nicht gestartet werden: $e';
+      rethrow;
+    } finally {
+      _setBusy(false);
+    }
   }
 
   Future<BackendHealthResult> testServerConfig(ServerConfig config) async {
@@ -148,17 +173,35 @@ class AppController extends ChangeNotifier {
     try {
       await _configStore.save(config);
       _serverConfig = config;
-      await _wireBackend(config);
+      await _wireBackend(_backendFactory(config), offline: false);
+    } catch (e) {
+      _statusMessage = 'Verbindung fehlgeschlagen: $e';
+      rethrow;
     } finally {
       _setBusy(false);
     }
   }
 
-  Future<void> resetServerConfigToDefault() async {
+  /// Clears saved server config and returns to the setup screen (or reconnects
+  /// to a build-time bundled default if one was provided via `--dart-define`).
+  Future<void> disconnectServer() async {
     _setBusy(true);
     try {
-      _serverConfig = await _configStore.resetToDefault();
-      await _wireBackend(_serverConfig);
+      await _backend?.dispose();
+      _backend = null;
+      _authService = null;
+      _syncService = null;
+      _offlinePreview = false;
+      _circles = const <Circle>[];
+      _selectedCircleId = null;
+      _lastSyncReport = null;
+
+      _serverConfig = await _configStore.clear();
+      if (_serverConfig != null) {
+        await _wireBackend(_backendFactory(_serverConfig!), offline: false);
+      } else {
+        _statusMessage = 'Verbindung getrennt.';
+      }
     } finally {
       _setBusy(false);
     }
@@ -172,7 +215,7 @@ class AppController extends ChangeNotifier {
   Future<Circle> createCircle(String name) async {
     final backend = _backend;
     if (backend == null) {
-      throw StateError('App noch nicht initialisiert.');
+      throw StateError('Kein Server verbunden.');
     }
     _setBusy(true);
     try {
@@ -180,6 +223,43 @@ class AppController extends ChangeNotifier {
       _circles = await backend.listCircles();
       _selectedCircleId = created.id;
       return created;
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  Future<CircleInvite> createInviteForSelectedCircle({
+    int ttlHours = 24,
+    int maxUses = 5,
+  }) async {
+    final backend = _backend;
+    final circleId = _selectedCircleId;
+    if (backend == null || circleId == null) {
+      throw StateError('Bitte zuerst einen Kreis auswählen.');
+    }
+    _setBusy(true);
+    try {
+      return await backend.createCircleInvite(
+        circleId: circleId,
+        ttlHours: ttlHours,
+        maxUses: maxUses,
+      );
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  Future<String> joinCircleByInvite(String rawCode) async {
+    final backend = _backend;
+    if (backend == null) {
+      throw StateError('Kein Server verbunden.');
+    }
+    _setBusy(true);
+    try {
+      final joinedCircleId = await backend.joinCircleByInvite(rawCode);
+      _circles = await backend.listCircles();
+      _selectedCircleId = joinedCircleId;
+      return joinedCircleId;
     } finally {
       _setBusy(false);
     }
@@ -225,10 +305,8 @@ class AppController extends ChangeNotifier {
   }
 
   Future<int> pruneExpiredMessages() async {
-    final syncService = _syncService;
-    if (syncService == null) return 0;
-    final removed = await syncService.pruneExpiredLocalMessages();
-    _inboxMessages = await syncService.loadValidLocalMessages();
+    final removed = await _localWidgetStore.pruneExpired();
+    _inboxMessages = await _localWidgetStore.listValid();
     notifyListeners();
     return removed;
   }

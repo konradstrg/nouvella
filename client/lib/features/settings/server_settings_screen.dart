@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nouvella/app/app_controller.dart';
 import 'package:nouvella/core/config/server_config.dart';
@@ -23,10 +24,10 @@ class _ServerSettingsScreenState extends State<ServerSettingsScreen> {
   void initState() {
     super.initState();
     _urlController = TextEditingController(
-      text: widget.controller.serverConfig.serverUrl,
+      text: widget.controller.serverConfig?.serverUrl ?? '',
     );
     _anonKeyController = TextEditingController(
-      text: widget.controller.serverConfig.anonKey,
+      text: widget.controller.serverConfig?.anonKey ?? '',
     );
   }
 
@@ -80,7 +81,7 @@ class _ServerSettingsScreenState extends State<ServerSettingsScreen> {
       await widget.controller.saveCustomServerConfig(config);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Eigene Supabase-Instanz gespeichert.')),
+        const SnackBar(content: Text('Supabase-Instanz gespeichert und verbunden.')),
       );
     } on ServerConfigValidationException catch (e) {
       if (!mounted) return;
@@ -91,28 +92,41 @@ class _ServerSettingsScreenState extends State<ServerSettingsScreen> {
     }
   }
 
-  Future<void> _resetToDefault() async {
-    await widget.controller.resetServerConfigToDefault();
+  Future<void> _copyConnectionLink() async {
+    final config = widget.controller.serverConfig;
+    if (config == null) return;
+    await Clipboard.setData(ClipboardData(text: config.toConnectionUri()));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Verbindungslink kopiert (für zweites Gerät einfügbar).'),
+      ),
+    );
+  }
+
+  Future<void> _disconnect() async {
+    await widget.controller.disconnectServer();
     if (!mounted) return;
     setState(() {
-      _urlController.text = widget.controller.serverConfig.serverUrl;
-      _anonKeyController.text = widget.controller.serverConfig.anonKey;
-      _testFeedback = 'Auf Standard-Instanz zurückgesetzt.';
+      _urlController.text = widget.controller.serverConfig?.serverUrl ?? '';
+      _anonKeyController.text = widget.controller.serverConfig?.anonKey ?? '';
+      _testFeedback = 'Server-Verbindung getrennt.';
     });
   }
 
   @override
   Widget build(BuildContext context) {
     final config = widget.controller.serverConfig;
+    final hasBundledDefault = ServerConfig.bundledDefault() != null;
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
         SectionCard(
           title: 'Self-Hosting / Server-Konfiguration',
-          subtitle: config.isCustom
-              ? 'Aktuell verbunden mit benutzerdefinierter Instanz'
-              : 'Standard-Konfiguration aktiv',
+          subtitle: config == null
+              ? 'Offline-Vorschau aktiv (kein Server konfiguriert)'
+              : 'Verbunden mit ${config.normalizedUrl}',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -120,8 +134,8 @@ class _ServerSettingsScreenState extends State<ServerSettingsScreen> {
                 controller: _urlController,
                 keyboardType: TextInputType.url,
                 decoration: const InputDecoration(
-                  labelText: 'Supabase Server URL',
-                  hintText: 'https://supabase.example.org oder http://10.0.2.2:54321',
+                  labelText: 'Supabase Project API URL',
+                  hintText: 'https://dein-projekt.supabase.co oder http://10.0.2.2:54321',
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -129,7 +143,7 @@ class _ServerSettingsScreenState extends State<ServerSettingsScreen> {
               TextField(
                 controller: _anonKeyController,
                 decoration: const InputDecoration(
-                  labelText: 'Supabase Anon Key (Publishable)',
+                  labelText: 'Supabase Publishable / Anon Key',
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -144,13 +158,24 @@ class _ServerSettingsScreenState extends State<ServerSettingsScreen> {
                     label: Text(_testing ? 'Prüfe…' : 'Verbindung testen'),
                   ),
                   FilledButton.icon(
-                    onPressed: widget.controller.isBusy ? null : _saveCustomConfig,
+                    onPressed:
+                        widget.controller.isBusy ? null : _saveCustomConfig,
                     icon: const Icon(Icons.save),
                     label: const Text('Speichern'),
                   ),
+                  if (config != null)
+                    OutlinedButton.icon(
+                      onPressed: _copyConnectionLink,
+                      icon: const Icon(Icons.share),
+                      label: const Text('Link kopieren'),
+                    ),
                   TextButton(
-                    onPressed: widget.controller.isBusy ? null : _resetToDefault,
-                    child: const Text('Standard wiederherstellen'),
+                    onPressed: widget.controller.isBusy ? null : _disconnect,
+                    child: Text(
+                      hasBundledDefault
+                          ? 'Standard wiederherstellen'
+                          : 'Verbindung trennen',
+                    ),
                   ),
                 ],
               ),
@@ -169,8 +194,8 @@ class _ServerSettingsScreenState extends State<ServerSettingsScreen> {
           ),
         ),
         SectionCard(
-          title: 'Projekt unterstützen',
-          subtitle: 'Freiwilliges Supporter-Abo ohne Feature-Gate',
+          title: 'Open Source & Unterstützung',
+          subtitle: '100 % kostenfrei & ohne Feature-Gates',
           child: FilledButton.tonalIcon(
             onPressed: () {
               Navigator.of(context).push(
@@ -182,7 +207,7 @@ class _ServerSettingsScreenState extends State<ServerSettingsScreen> {
               );
             },
             icon: const Icon(Icons.favorite_outline),
-            label: const Text('Supporter-Optionen öffnen'),
+            label: const Text('Projekt-Info & freiwillige Unterstützung'),
           ),
         ),
         const SectionCard(
