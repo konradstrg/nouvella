@@ -3,16 +3,20 @@ import 'package:nouvella/app/app_controller.dart';
 import 'package:nouvella/core/config/server_config.dart';
 import 'package:nouvella/core/storage/secure_storage.dart';
 import 'package:nouvella/features/auth/auth_service.dart';
+import 'package:nouvella/features/circles/circle_name_store.dart';
 import 'package:nouvella/features/e2ee/cipher_service.dart';
+import 'package:nouvella/features/e2ee/crypto_exceptions.dart';
 import 'package:nouvella/features/e2ee/encrypted_envelope.dart';
 import 'package:nouvella/features/e2ee/key_manager.dart';
+import 'package:nouvella/features/e2ee/peer_trust_store.dart';
 import 'package:nouvella/features/widgets_sync/home_widget_bridge.dart';
 import 'package:nouvella/features/widgets_sync/in_memory_backend_adapter.dart';
 import 'package:nouvella/features/widgets_sync/local_widget_store.dart';
+import 'package:nouvella/features/widgets_sync/relay_sync_service.dart';
 
 void main() {
-  group('Realtime sync & HomeWidgetBridge pipeline', () {
-    test('encrypts, sends, receives realtime notification, decrypts, and updates widget',
+  group('Realtime sync, blob offload & TOFU protection', () {
+    test('encrypts, signs, receives realtime event, decrypts, and updates widget',
         () async {
       final sharedBackend = InMemoryBackendAdapter();
       final widgetBridge = NoopHomeWidgetBridge();
@@ -24,6 +28,8 @@ void main() {
       final controller = AppController(
         configStore: InMemoryServerConfigStore(initialConfig: config),
         secureStorage: InMemorySecureStorage(),
+        peerTrustStore: InMemoryPeerTrustStore(),
+        circleNameStore: InMemoryCircleNameStore(),
         localWidgetStore: InMemoryLocalWidgetStore(),
         homeWidgetBridge: widgetBridge,
         backendFactory: (_) => sharedBackend,
@@ -34,7 +40,10 @@ void main() {
 
       expect(controller.isRealtimeActive, isTrue);
 
-      // Simulate an incoming encrypted envelope sent by another device in the same circle
+      // Simulate an incoming v2 signed envelope from a partner device
+      final partnerKeyManager =
+          SecureKeyManager(storage: InMemorySecureStorage());
+      final partnerKeys = await partnerKeyManager.getOrCreateDeviceKeyPair();
       final localBundle = controller.publicKeyBundle!;
       final cipher = X25519AesGcmCipherService();
       final incomingEnvelope = await cipher.encryptEnvelope(
@@ -47,10 +56,10 @@ void main() {
         senderDeviceId: 'partner-device-1',
         recipientDeviceId: controller.device!.id,
         recipientPublicKeyBase64: localBundle.signedPreKeyBase64,
+        senderKeyPair: partnerKeys,
       );
 
       await sharedBackend.sendEncryptedEnvelope(incomingEnvelope);
-      // Allow async stream listener + syncCircle to finish
       await Future<void>.delayed(const Duration(milliseconds: 50));
 
       expect(controller.inboxMessages.length, equals(1));
@@ -69,6 +78,133 @@ void main() {
       expect(widgetBridge.pinRequestCount, equals(1));
 
       controller.dispose();
+    });
+
+    test('offloads large payloads to encrypted-blobs and decrypts seamlessly',
+        () async {
+      final backend = InMemoryBackendAdapter();
+      final storage = InMemorySecureStorage();
+      final keyManager = SecureKeyManager(storage: storage);
+      final auth = AuthService(
+        backend: backend,
+        keyManager: keyManager,
+        secureStorage: storage,
+      );
+      final identity = await auth.initializeDevice();
+      final circle = await backend.createCircle(localName: 'Blob-Test');
+
+      final syncService = RelaySyncService(
+        backend: backend,
+        keyManager: keyManager,
+        cipherService: X25519AesGcmCipherService(),
+        localStore: InMemoryLocalWidgetStore(),
+        widgetBridge: NoopHomeWidgetBridge(),
+        peerTrustStore: InMemoryPeerTrustStore(),
+        blobOffloadThresholdBytes: 64, // force offload for test payload
+      );
+
+      final bigCaption = List<String>.filled(40, 'Skizze').join('-');
+      final sent = await syncService.sendSketchToCircle(
+        circleId: circle.id,
+        senderDeviceId: identity.device.id,
+        payload: DecryptedPayload(
+          type: SketchPayloadType.textNote,
+          createdAt: DateTime.utc(2026, 7, 2),
+          caption: bigCaption,
+        ),
+      );
+      expect(sent, equals(1));
+
+      final wireEnvelopes =
+          await backend.fetchEncryptedEnvelopes(circleId: circle.id);
+      expect(wireEnvelopes.first.storagePath, isNotNull);
+
+      final report = await syncService.syncCircle(
+        circleId: circle.id,
+        localDeviceId: identity.device.id,
+      );
+      expect(report.decryptedCount, equals(1));
+
+      final stored = await syncService.loadValidLocalMessages();
+      expect(stored.first.payload.caption, equals(bigCaption));
+    });
+
+    test('blocks sending when a peer device identity key changed until approved',
+        () async {
+      final backend = InMemoryBackendAdapter();
+      final aliceStorage = InMemorySecureStorage();
+      final aliceKm = SecureKeyManager(storage: aliceStorage);
+      final aliceAuth = AuthService(
+        backend: backend,
+        keyManager: aliceKm,
+        secureStorage: aliceStorage,
+      );
+      final alice = await aliceAuth.initializeDevice();
+      final circle = await backend.createCircle(localName: 'TOFU-Kreis');
+
+      // Publish a peer device bundle for the same circle member user
+      final bobKm1 = SecureKeyManager(storage: InMemorySecureStorage());
+      final bobBundle1 = await bobKm1.exportPublicKeyBundle(
+        userId: alice.session.userId,
+        deviceId: 'bob-device-1',
+      );
+      await backend.publishKeyBundle(bobBundle1);
+
+      final trustStore = InMemoryPeerTrustStore();
+      final syncService = RelaySyncService(
+        backend: backend,
+        keyManager: aliceKm,
+        cipherService: X25519AesGcmCipherService(),
+        localStore: InMemoryLocalWidgetStore(),
+        widgetBridge: NoopHomeWidgetBridge(),
+        peerTrustStore: trustStore,
+      );
+
+      // First send pins Bob's identity key via TOFU
+      await syncService.sendSketchToCircle(
+        circleId: circle.id,
+        senderDeviceId: alice.device.id,
+        payload: DecryptedPayload(
+          type: SketchPayloadType.textNote,
+          createdAt: DateTime.utc(2026, 7, 3),
+          caption: 'Erste Nachricht',
+        ),
+      );
+
+      // Bob's device suddenly publishes a DIFFERENT Ed25519 identity key
+      final bobKm2 = SecureKeyManager(storage: InMemorySecureStorage());
+      final bobBundle2 = await bobKm2.exportPublicKeyBundle(
+        userId: alice.session.userId,
+        deviceId: 'bob-device-1',
+      );
+      await backend.publishKeyBundle(bobBundle2);
+
+      // Sending must fail with UntrustedPeerKeyException
+      await expectLater(
+        syncService.sendSketchToCircle(
+          circleId: circle.id,
+          senderDeviceId: alice.device.id,
+          payload: DecryptedPayload(
+            type: SketchPayloadType.textNote,
+            createdAt: DateTime.utc(2026, 7, 4),
+            caption: 'Darf nicht ungeprüft gesendet werden',
+          ),
+        ),
+        throwsA(isA<UntrustedPeerKeyException>()),
+      );
+
+      // After explicit user approval, sending succeeds again
+      await trustStore.acceptKeyChange(bobBundle2);
+      final sentAfterApprove = await syncService.sendSketchToCircle(
+        circleId: circle.id,
+        senderDeviceId: alice.device.id,
+        payload: DecryptedPayload(
+          type: SketchPayloadType.textNote,
+          createdAt: DateTime.utc(2026, 7, 4),
+          caption: 'Nach Verifikation ok',
+        ),
+      );
+      expect(sentAfterApprove, equals(2));
     });
 
     test('AuthService scopes deviceId per Supabase userId to prevent RLS upsert collisions',

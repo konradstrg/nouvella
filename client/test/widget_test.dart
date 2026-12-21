@@ -4,6 +4,8 @@ import 'package:nouvella/app/app.dart';
 import 'package:nouvella/app/app_controller.dart';
 import 'package:nouvella/core/config/server_config.dart';
 import 'package:nouvella/core/storage/secure_storage.dart';
+import 'package:nouvella/features/circles/circle_name_store.dart';
+import 'package:nouvella/features/e2ee/peer_trust_store.dart';
 import 'package:nouvella/features/widgets_sync/home_widget_bridge.dart';
 import 'package:nouvella/features/widgets_sync/in_memory_backend_adapter.dart';
 import 'package:nouvella/features/widgets_sync/local_widget_store.dart';
@@ -14,6 +16,8 @@ void main() {
     final controller = AppController(
       configStore: InMemoryServerConfigStore(),
       secureStorage: InMemorySecureStorage(),
+      peerTrustStore: InMemoryPeerTrustStore(),
+      circleNameStore: InMemoryCircleNameStore(),
       localWidgetStore: InMemoryLocalWidgetStore(),
       homeWidgetBridge: NoopHomeWidgetBridge(),
       backendFactory: (config) => InMemoryBackendAdapter(serverConfig: config),
@@ -57,6 +61,8 @@ void main() {
     final controller = AppController(
       configStore: InMemoryServerConfigStore(initialConfig: savedConfig),
       secureStorage: InMemorySecureStorage(),
+      peerTrustStore: InMemoryPeerTrustStore(),
+      circleNameStore: InMemoryCircleNameStore(),
       localWidgetStore: InMemoryLocalWidgetStore(),
       homeWidgetBridge: NoopHomeWidgetBridge(),
       backendFactory: (config) => InMemoryBackendAdapter(serverConfig: config),

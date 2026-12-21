@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nouvella/core/storage/secure_storage.dart';
@@ -6,9 +7,10 @@ import 'package:nouvella/features/e2ee/cipher_service.dart';
 import 'package:nouvella/features/e2ee/crypto_exceptions.dart';
 import 'package:nouvella/features/e2ee/encrypted_envelope.dart';
 import 'package:nouvella/features/e2ee/key_manager.dart';
+import 'package:nouvella/features/e2ee/peer_trust_store.dart';
 
 void main() {
-  group('KeyManager & CipherService E2EE contract', () {
+  group('KeyManager Ed25519 identity & signed X25519 prekey contract', () {
     late SecureKeyManager aliceKeyManager;
     late SecureKeyManager bobKeyManager;
     late X25519AesGcmCipherService cipherService;
@@ -19,21 +21,55 @@ void main() {
       cipherService = X25519AesGcmCipherService();
     });
 
-    test('generates, persists, and rotates X25519 device keypairs', () async {
+    test('rotates X25519 prekey while keeping Ed25519 identity key stable',
+        () async {
       final first = await aliceKeyManager.getOrCreateDeviceKeyPair();
       final reloaded = await aliceKeyManager.loadDeviceKeyPair();
 
-      expect(first.publicKeyBytes.length, equals(32));
-      expect(first.privateKeyBytes.length, equals(32));
-      expect(reloaded.publicKeyBase64, equals(first.publicKeyBase64));
+      expect(first.identityPublicKeyBytes.length, equals(32));
+      expect(first.preKeyPublicBytes.length, equals(32));
+      expect(
+        reloaded.identityPublicKeyBase64,
+        equals(first.identityPublicKeyBase64),
+      );
+      expect(reloaded.preKeyPublicBase64, equals(first.preKeyPublicBase64));
       expect(reloaded.keyVersion, equals(1));
 
       final rotated = await aliceKeyManager.rotateDeviceKeyPair();
       expect(rotated.keyVersion, equals(2));
-      expect(rotated.publicKeyBase64, isNot(equals(first.publicKeyBase64)));
+      expect(
+        rotated.identityPublicKeyBase64,
+        equals(first.identityPublicKeyBase64),
+      );
+      expect(rotated.preKeyPublicBase64, isNot(equals(first.preKeyPublicBase64)));
     });
 
-    test('encrypts and decrypts payload end-to-end without leaking plaintext', () async {
+    test('exports verifiable Ed25519-signed prekey bundle and rejects tampering',
+        () async {
+      final bundle = await aliceKeyManager.exportPublicKeyBundle(
+        userId: 'user-alice',
+        deviceId: 'device-alice',
+      );
+      expect(bundle.signedPreKeySignatureBase64, isNotNull);
+      expect(await aliceKeyManager.verifyPublicKeyBundle(bundle), isTrue);
+
+      // Tampering with signed_prekey invalidates Ed25519 signature
+      final bobKeys = await bobKeyManager.getOrCreateDeviceKeyPair();
+      final tampered = PublicKeyBundle(
+        userId: bundle.userId,
+        deviceId: bundle.deviceId,
+        identityPublicKeyBase64: bundle.identityPublicKeyBase64,
+        signedPreKeyBase64: bobKeys.preKeyPublicBase64,
+        signedPreKeySignatureBase64: bundle.signedPreKeySignatureBase64,
+        keyVersion: bundle.keyVersion,
+        updatedAt: bundle.updatedAt,
+      );
+      expect(await aliceKeyManager.verifyPublicKeyBundle(tampered), isFalse);
+    });
+
+    test('encrypts and signs v2 envelope and verifies sender identity on decrypt',
+        () async {
+      final aliceKeys = await aliceKeyManager.getOrCreateDeviceKeyPair();
       final bobKeys = await bobKeyManager.getOrCreateDeviceKeyPair();
       final originalPayload = DecryptedPayload(
         type: SketchPayloadType.textNote,
@@ -46,18 +82,17 @@ void main() {
         circleId: 'circle-family-1',
         senderDeviceId: 'alice-device-1',
         recipientDeviceId: 'bob-device-1',
-        recipientPublicKeyBase64: bobKeys.publicKeyBase64,
+        recipientPublicKeyBase64: bobKeys.preKeyPublicBase64,
+        senderKeyPair: aliceKeys,
       );
 
-      // Ciphertext on wire must never contain plaintext substring
-      expect(
-        envelope.ciphertextBase64.contains('Brötchen'),
-        isFalse,
-      );
+      expect(envelope.envelopeVersion, equals(EncryptedEnvelope.currentVersion));
+      expect(envelope.ciphertextBase64.contains('Brötchen'), isFalse);
 
       final decrypted = await cipherService.decryptEnvelope(
         envelope: envelope,
         recipientKeyPair: bobKeys,
+        expectedSenderIdentityPublicKeyBase64: aliceKeys.identityPublicKeyBase64,
       );
 
       expect(decrypted.caption, equals(originalPayload.caption));
@@ -65,9 +100,37 @@ void main() {
       expect(decrypted.createdAt, equals(originalPayload.createdAt));
     });
 
-    test('fails decryption with wrong recipient private key', () async {
+    test('rejects v2 envelope when sender identity key does not match expected peer',
+        () async {
+      final aliceKeys = await aliceKeyManager.getOrCreateDeviceKeyPair();
       final bobKeys = await bobKeyManager.getOrCreateDeviceKeyPair();
-      final eveKeys = await aliceKeyManager.getOrCreateDeviceKeyPair();
+
+      final envelope = await cipherService.encryptEnvelope(
+        payload: DecryptedPayload(
+          type: SketchPayloadType.textNote,
+          createdAt: DateTime.utc(2026, 3, 15),
+          caption: 'Spoof test',
+        ),
+        circleId: 'circle-1',
+        senderDeviceId: 'alice-dev',
+        recipientDeviceId: 'bob-dev',
+        recipientPublicKeyBase64: bobKeys.preKeyPublicBase64,
+        senderKeyPair: aliceKeys,
+      );
+
+      expect(
+        () => cipherService.decryptEnvelope(
+          envelope: envelope,
+          recipientKeyPair: bobKeys,
+          expectedSenderIdentityPublicKeyBase64: bobKeys.identityPublicKeyBase64,
+        ),
+        throwsA(isA<SignatureVerificationException>()),
+      );
+    });
+
+    test('fails decryption with wrong recipient private key', () async {
+      final aliceKeys = await aliceKeyManager.getOrCreateDeviceKeyPair();
+      final bobKeys = await bobKeyManager.getOrCreateDeviceKeyPair();
 
       final envelope = await cipherService.encryptEnvelope(
         payload: DecryptedPayload(
@@ -78,19 +141,21 @@ void main() {
         circleId: 'circle-1',
         senderDeviceId: 'alice-dev',
         recipientDeviceId: 'bob-dev',
-        recipientPublicKeyBase64: bobKeys.publicKeyBase64,
+        recipientPublicKeyBase64: bobKeys.preKeyPublicBase64,
+        senderKeyPair: aliceKeys,
       );
 
       expect(
         () => cipherService.decryptEnvelope(
           envelope: envelope,
-          recipientKeyPair: eveKeys,
+          recipientKeyPair: aliceKeys,
         ),
         throwsA(isA<DecryptionFailedException>()),
       );
     });
 
-    test('detects AAD tampering when circleId is altered in transit', () async {
+    test('detects metadata/AAD tampering via Ed25519 signature check', () async {
+      final aliceKeys = await aliceKeyManager.getOrCreateDeviceKeyPair();
       final bobKeys = await bobKeyManager.getOrCreateDeviceKeyPair();
 
       final envelope = await cipherService.encryptEnvelope(
@@ -102,7 +167,8 @@ void main() {
         circleId: 'circle-original',
         senderDeviceId: 'alice-dev',
         recipientDeviceId: 'bob-dev',
-        recipientPublicKeyBase64: bobKeys.publicKeyBase64,
+        recipientPublicKeyBase64: bobKeys.preKeyPublicBase64,
+        senderKeyPair: aliceKeys,
       );
 
       final tampered = EncryptedEnvelope(
@@ -122,11 +188,12 @@ void main() {
           envelope: tampered,
           recipientKeyPair: bobKeys,
         ),
-        throwsA(isA<DecryptionFailedException>()),
+        throwsA(isA<SignatureVerificationException>()),
       );
     });
 
     test('detects ciphertext bit-flip tampering', () async {
+      final aliceKeys = await aliceKeyManager.getOrCreateDeviceKeyPair();
       final bobKeys = await bobKeyManager.getOrCreateDeviceKeyPair();
 
       final envelope = await cipherService.encryptEnvelope(
@@ -138,7 +205,8 @@ void main() {
         circleId: 'circle-1',
         senderDeviceId: 'alice-dev',
         recipientDeviceId: 'bob-dev',
-        recipientPublicKeyBase64: bobKeys.publicKeyBase64,
+        recipientPublicKeyBase64: bobKeys.preKeyPublicBase64,
+        senderKeyPair: aliceKeys,
       );
 
       final wireMap = jsonDecode(
@@ -165,8 +233,66 @@ void main() {
           envelope: tampered,
           recipientKeyPair: bobKeys,
         ),
+        throwsA(isA<SignatureVerificationException>()),
+      );
+    });
+
+    test('encryptBlob and decryptBlob roundtrip and detect storage tampering',
+        () async {
+      final data = Uint8List.fromList(utf8.encode('Large encrypted sketch payload'));
+      const path = 'circle-1/msg-1.bin';
+
+      final encrypted = await cipherService.encryptBlob(
+        plaintextBytes: data,
+        circleId: 'circle-1',
+        storagePath: path,
+      );
+
+      final decrypted = await cipherService.decryptBlob(
+        ciphertextBytes: encrypted.ciphertextBytes,
+        reference: encrypted.reference,
+        circleId: 'circle-1',
+      );
+      expect(decrypted, equals(data));
+
+      // Tampering with circleId (AAD mismatch) must fail
+      expect(
+        () => cipherService.decryptBlob(
+          ciphertextBytes: encrypted.ciphertextBytes,
+          reference: encrypted.reference,
+          circleId: 'circle-other',
+        ),
         throwsA(isA<DecryptionFailedException>()),
       );
+    });
+
+    test('PeerTrustStore pins TOFU key, flags key change, and allows approval',
+        () async {
+      final trustStore = InMemoryPeerTrustStore();
+      final firstBundle = await aliceKeyManager.exportPublicKeyBundle(
+        userId: 'user-alice',
+        deviceId: 'device-alice',
+      );
+
+      final eval1 = await trustStore.evaluateAndPin(firstBundle);
+      expect(eval1.status, equals(PeerTrustStatus.trustedNew));
+
+      final eval2 = await trustStore.evaluateAndPin(firstBundle);
+      expect(eval2.status, equals(PeerTrustStatus.trustedMatching));
+
+      // Simulate key replacement (reinstall or MITM)
+      final newIdentityBundle = await bobKeyManager.exportPublicKeyBundle(
+        userId: 'user-alice',
+        deviceId: 'device-alice',
+      );
+      final evalChanged = await trustStore.evaluateAndPin(newIdentityBundle);
+      expect(evalChanged.status, equals(PeerTrustStatus.keyChanged));
+      expect(evalChanged.isTrusted, isFalse);
+
+      // Explicitly accept key change
+      await trustStore.acceptKeyChange(newIdentityBundle);
+      final evalAfterAccept = await trustStore.evaluateAndPin(newIdentityBundle);
+      expect(evalAfterAccept.status, equals(PeerTrustStatus.trustedMatching));
     });
   });
 }
