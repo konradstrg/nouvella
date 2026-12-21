@@ -156,7 +156,14 @@ class _ServerSettingsScreenState extends State<ServerSettingsScreen> {
               ),
               if (_testFeedback != null) ...[
                 const SizedBox(height: 10),
-                Text(_testFeedback!),
+                SelectableText(_testFeedback!),
+              ],
+              if (widget.controller.statusMessage != null) ...[
+                const SizedBox(height: 10),
+                SelectableText(
+                  'Status: ${widget.controller.statusMessage!}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
               ],
             ],
           ),

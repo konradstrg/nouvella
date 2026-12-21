@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
@@ -46,7 +47,10 @@ class SupabaseBackendAdapter implements BackendAdapter {
 
     final sw = Stopwatch()..start();
     try {
-      final uri = Uri.parse('${config.normalizedUrl}/auth/v1/health');
+      // Use `/auth/v1/settings`: CORS-enabled for web clients, works with both
+      // legacy JWT `anon` keys and `sb_publishable_*` keys, and reports whether
+      // anonymous sign-ins are enabled.
+      final uri = Uri.parse('${config.normalizedUrl}/auth/v1/settings');
       final response = await _httpClient
           .get(
             uri,
@@ -55,19 +59,41 @@ class SupabaseBackendAdapter implements BackendAdapter {
               'Accept': 'application/json',
             },
           )
-          .timeout(const Duration(seconds: 6));
+          .timeout(const Duration(seconds: 8));
       sw.stop();
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
+        try {
+          final body = jsonDecode(response.body);
+          if (body is Map<String, dynamic>) {
+            final external = body['external'];
+            if (external is Map<String, dynamic> &&
+                external['anonymous_users'] == false) {
+              return BackendHealthResult(
+                reachable: true,
+                message:
+                    'Server erreichbar (HTTP ${response.statusCode}), aber "Allow anonymous sign-ins" ist in Supabase Auth deaktiviert.',
+                latencyMs: sw.elapsedMilliseconds,
+              );
+            }
+          }
+        } catch (_) {
+          // Non-JSON or unexpected structure; treat 2xx as reachable.
+        }
         return BackendHealthResult(
           reachable: true,
           message: 'Verbindung erfolgreich (HTTP ${response.statusCode}).',
           latencyMs: sw.elapsedMilliseconds,
         );
       }
+
+      final detail = response.body.trim();
+      final snippet = detail.length > 160 ? '${detail.substring(0, 160)}…' : detail;
       return BackendHealthResult(
         reachable: false,
-        message: 'Instanz antwortete mit HTTP ${response.statusCode}.',
+        message: snippet.isEmpty
+            ? 'Instanz antwortete mit HTTP ${response.statusCode}.'
+            : 'HTTP ${response.statusCode}: $snippet',
         latencyMs: sw.elapsedMilliseconds,
       );
     } catch (e) {

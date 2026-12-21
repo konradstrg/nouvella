@@ -81,6 +81,10 @@ class ServerConfig {
       return 'Server URL darf keine eingebetteten Zugangsdaten enthalten.';
     }
 
+    if (uri.host == 'supabase.com' || uri.path.contains('/dashboard/project/')) {
+      return 'Das ist die Supabase-Dashboard-URL. Bitte verwende die Project API URL (z. B. https://<project-ref>.supabase.co).';
+    }
+
     if (trimmedKey.isEmpty) {
       return 'Supabase Anon Key darf nicht leer sein.';
     }

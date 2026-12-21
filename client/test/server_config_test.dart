@@ -49,6 +49,16 @@ void main() {
       );
     });
 
+    test('rejects Supabase dashboard URL instead of API URL', () {
+      expect(
+        ServerConfig.validate(
+          serverUrl: 'https://supabase.com/dashboard/project/abc123',
+          anonKey: validAnonKey,
+        ),
+        contains('Project API URL'),
+      );
+    });
+
     test('rejects URLs containing embedded credentials', () {
       expect(
         ServerConfig.validate(

@@ -92,10 +92,10 @@ class AppController extends ChangeNotifier {
       await _homeWidgetBridge.initialize();
       _serverConfig = await _configStore.load();
       await _wireBackend(_serverConfig);
-      _initialized = true;
     } catch (e) {
-      _statusMessage = 'Initialisierung fehlgeschlagen: $e';
+      _statusMessage = 'Verbindung fehlgeschlagen: $e';
     } finally {
+      _initialized = true;
       _setBusy(false);
     }
   }
