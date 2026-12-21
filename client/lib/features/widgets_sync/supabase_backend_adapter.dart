@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:nouvella/core/config/server_config.dart';
+import 'package:nouvella/core/storage/secure_storage.dart';
 import 'package:nouvella/features/auth/auth_models.dart';
 import 'package:nouvella/features/circles/circle_models.dart';
 import 'package:nouvella/features/circles/invite_code_helper.dart';
@@ -19,20 +20,56 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class SupabaseBackendAdapter implements BackendAdapter {
   SupabaseBackendAdapter({
     required ServerConfig serverConfig,
+    this._sessionStorage,
     http.Client? httpClient,
   })  : _serverConfig = serverConfig,
         _httpClient = httpClient ?? http.Client(),
         _client = SupabaseClient(
           serverConfig.normalizedUrl,
           serverConfig.anonKey,
-        );
+        ) {
+    _authSubscription = _client.auth.onAuthStateChange.listen(
+      (state) {
+        final session = state.session;
+        if (session != null) {
+          unawaited(_persistSession(session));
+        } else if (state.event == AuthChangeEvent.signedOut) {
+          unawaited(_clearPersistedSession());
+        }
+      },
+      onError: (_, _) {},
+    );
+  }
 
   static const String _encryptedBucket = 'encrypted-blobs';
 
   final ServerConfig _serverConfig;
+  final SecureStorage? _sessionStorage;
   final http.Client _httpClient;
   final SupabaseClient _client;
+  StreamSubscription<AuthState>? _authSubscription;
   final Map<String, String> _localCircleNames = <String, String>{};
+
+  String get _sessionStorageKey {
+    final encodedUrl = base64UrlEncode(utf8.encode(_serverConfig.normalizedUrl));
+    return 'supabase_session_v1_$encodedUrl';
+  }
+
+  Future<void> _persistSession(Session session) async {
+    final storage = _sessionStorage;
+    if (storage == null) return;
+    try {
+      await storage.write(_sessionStorageKey, jsonEncode(session.toJson()));
+    } catch (_) {}
+  }
+
+  Future<void> _clearPersistedSession() async {
+    final storage = _sessionStorage;
+    if (storage == null) return;
+    try {
+      await storage.delete(_sessionStorageKey);
+    } catch (_) {}
+  }
 
   @override
   ServerConfig get serverConfig => _serverConfig;
@@ -119,10 +156,35 @@ class SupabaseBackendAdapter implements BackendAdapter {
       );
     }
 
+    // Attempt to restore a persisted session for this server URL so the device
+    // keeps its Supabase user_id, circles, and registered device across restarts.
+    final persisted = await _sessionStorage?.read(_sessionStorageKey);
+    if (persisted != null && persisted.isNotEmpty) {
+      try {
+        final recovered = await _client.auth.recoverSession(persisted);
+        final recoveredUser = recovered.user ?? _client.auth.currentUser;
+        if (recoveredUser != null) {
+          if (recovered.session != null) {
+            await _persistSession(recovered.session!);
+          }
+          return AuthSession(
+            userId: recoveredUser.id,
+            isAnonymous: recoveredUser.isAnonymous,
+            pseudonym: pseudonym,
+          );
+        }
+      } catch (_) {
+        await _clearPersistedSession();
+      }
+    }
+
     final response = await _client.auth.signInAnonymously();
     final user = response.user;
     if (user == null) {
       throw StateError('Anonyme Supabase-Anmeldung lieferte keinen Benutzer.');
+    }
+    if (response.session != null) {
+      await _persistSession(response.session!);
     }
 
     return AuthSession(
@@ -374,6 +436,7 @@ class SupabaseBackendAdapter implements BackendAdapter {
 
   @override
   Future<void> dispose() async {
+    await _authSubscription?.cancel();
     await _client.dispose();
     _httpClient.close();
   }

@@ -24,9 +24,12 @@ Future<void> widgetBackgroundCallback(Uri? uri) async {
     return;
   }
 
-  final backend = SupabaseBackendAdapter(serverConfig: config);
+  final secureStorage = FlutterSecureStorageAdapter();
+  final backend = SupabaseBackendAdapter(
+    serverConfig: config,
+    sessionStorage: secureStorage,
+  );
   try {
-    final secureStorage = FlutterSecureStorageAdapter();
     final keyManager = SecureKeyManager(storage: secureStorage);
     final cipherService = X25519AesGcmCipherService();
     final localStore = FileLocalWidgetStore();

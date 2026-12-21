@@ -30,13 +30,14 @@ class AuthService {
   DeviceRegistration? get device => _device;
   PublicKeyBundle? get publicKeyBundle => _publicKeyBundle;
 
-  Future<String> _getOrCreateDeviceId() async {
-    final existing = await _secureStorage.read(_deviceIdStorageKey);
+  Future<String> _getOrCreateDeviceId(String userId) async {
+    final key = '${_deviceIdStorageKey}_$userId';
+    final existing = await _secureStorage.read(key);
     if (existing != null && existing.isNotEmpty) {
       return existing;
     }
     final generated = _uuid.v4();
-    await _secureStorage.write(_deviceIdStorageKey, generated);
+    await _secureStorage.write(key, generated);
     return generated;
   }
 
@@ -48,7 +49,7 @@ class AuthService {
     String? pushToken,
   }) async {
     final session = await _backend.signInAnonymously(pseudonym: pseudonym);
-    final deviceId = await _getOrCreateDeviceId();
+    final deviceId = await _getOrCreateDeviceId(session.userId);
 
     final isIos = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
     final platform = isIos ? DevicePlatform.ios : DevicePlatform.android;

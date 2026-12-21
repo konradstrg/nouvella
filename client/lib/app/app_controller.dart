@@ -38,9 +38,13 @@ class AppController extends ChangeNotifier {
             (kIsWeb ? InMemoryLocalWidgetStore() : FileLocalWidgetStore()),
         _homeWidgetBridge = homeWidgetBridge ?? const NativeHomeWidgetBridge(),
         supporterBillingService =
-            supporterBillingService ?? MockSupporterBillingService(),
-        _backendFactory = backendFactory ?? _defaultBackendFactory {
+            supporterBillingService ?? MockSupporterBillingService() {
     _keyManager = keyManager ?? SecureKeyManager(storage: _secureStorage);
+    _backendFactory = backendFactory ??
+        (config) => SupabaseBackendAdapter(
+              serverConfig: config,
+              sessionStorage: _secureStorage,
+            );
   }
 
   final ServerConfigStore _configStore;
@@ -50,7 +54,7 @@ class AppController extends ChangeNotifier {
   final LocalWidgetStore _localWidgetStore;
   final HomeWidgetBridge _homeWidgetBridge;
   final SupporterBillingService supporterBillingService;
-  final BackendAdapterFactory _backendFactory;
+  late final BackendAdapterFactory _backendFactory;
 
   BackendAdapter? _backend;
   AuthService? _authService;
@@ -88,10 +92,6 @@ class AppController extends ChangeNotifier {
       _circles.where((c) => c.id == _selectedCircleId).firstOrNull;
   List<StoredWidgetMessage> get inboxMessages => _inboxMessages;
   SyncReport? get lastSyncReport => _lastSyncReport;
-
-  static BackendAdapter _defaultBackendFactory(ServerConfig config) {
-    return SupabaseBackendAdapter(serverConfig: config);
-  }
 
   Future<void> initialize() async {
     _setBusy(true);

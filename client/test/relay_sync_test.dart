@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nouvella/app/app_controller.dart';
 import 'package:nouvella/core/config/server_config.dart';
 import 'package:nouvella/core/storage/secure_storage.dart';
+import 'package:nouvella/features/auth/auth_service.dart';
 import 'package:nouvella/features/e2ee/cipher_service.dart';
 import 'package:nouvella/features/e2ee/encrypted_envelope.dart';
 import 'package:nouvella/features/e2ee/key_manager.dart';
@@ -70,11 +71,30 @@ void main() {
       controller.dispose();
     });
 
-    test('KeyManager + CipherService ignore envelopes for other devices', () async {
-      final storage = InMemorySecureStorage();
-      final km = SecureKeyManager(storage: storage);
-      final pair = await km.getOrCreateDeviceKeyPair();
-      expect(pair.publicKeyBytes.length, equals(32));
+    test('AuthService scopes deviceId per Supabase userId to prevent RLS upsert collisions',
+        () async {
+      final sharedStorage = InMemorySecureStorage();
+      final km = SecureKeyManager(storage: sharedStorage);
+
+      final backendUserA = InMemoryBackendAdapter();
+      final authA = AuthService(
+        backend: backendUserA,
+        keyManager: km,
+        secureStorage: sharedStorage,
+      );
+      final idA1 = await authA.initializeDevice();
+      final idA2 = await authA.initializeDevice();
+      expect(idA2.device.id, equals(idA1.device.id));
+
+      final backendUserB = InMemoryBackendAdapter();
+      final authB = AuthService(
+        backend: backendUserB,
+        keyManager: km,
+        secureStorage: sharedStorage,
+      );
+      final idB = await authB.initializeDevice();
+      expect(idB.session.userId, isNot(equals(idA1.session.userId)));
+      expect(idB.device.id, isNot(equals(idA1.device.id)));
     });
   });
 }
