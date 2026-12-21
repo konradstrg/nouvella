@@ -20,6 +20,16 @@ class DecryptionFailedException extends CryptoException {
   const DecryptionFailedException(super.message, [super.cause]);
 }
 
+/// Thrown when Ed25519 signature verification fails on a prekey bundle or envelope.
+class SignatureVerificationException extends CryptoException {
+  const SignatureVerificationException(super.message, [super.cause]);
+}
+
+/// Thrown when a peer device's identity public key changed unexpectedly (MITM / reinstall).
+class UntrustedPeerKeyException extends CryptoException {
+  const UntrustedPeerKeyException(super.message, [super.cause]);
+}
+
 /// Thrown when an [EncryptedEnvelope] cannot be parsed or has an unsupported version.
 class EnvelopeFormatException extends CryptoException {
   const EnvelopeFormatException(super.message, [super.cause]);

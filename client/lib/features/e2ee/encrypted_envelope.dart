@@ -7,7 +7,8 @@ import 'package:nouvella/features/e2ee/crypto_exceptions.dart';
 enum SketchPayloadType {
   vectorSketch('vector_sketch'),
   pngImage('png_image'),
-  textNote('text_note');
+  textNote('text_note'),
+  blobPointer('blob_pointer');
 
   const SketchPayloadType(this.wireValue);
   final String wireValue;
@@ -16,6 +17,45 @@ enum SketchPayloadType {
     return SketchPayloadType.values.firstWhere(
       (e) => e.wireValue == value,
       orElse: () => throw EnvelopeFormatException('Unbekannter Payload-Typ: $value'),
+    );
+  }
+}
+
+/// Reference carried inside an encrypted envelope when the full payload was
+/// offloaded to the private `encrypted-blobs` Storage bucket.
+class EncryptedBlobReference {
+  const EncryptedBlobReference({
+    required this.storagePath,
+    required this.keyBase64,
+    required this.nonceBase64,
+    required this.macBase64,
+  });
+
+  final String storagePath;
+  final String keyBase64;
+  final String nonceBase64;
+  final String macBase64;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'path': storagePath,
+        'k': keyBase64,
+        'n': nonceBase64,
+        'm': macBase64,
+      };
+
+  factory EncryptedBlobReference.fromJson(Map<String, dynamic> json) {
+    final path = json['path'] as String?;
+    final key = json['k'] as String?;
+    final nonce = json['n'] as String?;
+    final mac = json['m'] as String?;
+    if (path == null || key == null || nonce == null || mac == null) {
+      throw const EnvelopeFormatException('Unvollständige Blob-Referenz im Payload.');
+    }
+    return EncryptedBlobReference(
+      storagePath: path,
+      keyBase64: key,
+      nonceBase64: nonce,
+      macBase64: mac,
     );
   }
 }
@@ -30,6 +70,7 @@ class DecryptedPayload {
     this.strokeDocumentJson,
     this.pngBytesBase64,
     this.senderDisplayName,
+    this.blobReference,
   });
 
   final SketchPayloadType type;
@@ -38,6 +79,7 @@ class DecryptedPayload {
   final Map<String, dynamic>? strokeDocumentJson;
   final String? pngBytesBase64;
   final String? senderDisplayName;
+  final EncryptedBlobReference? blobReference;
 
   Uint8List toUtf8Bytes() {
     final map = <String, dynamic>{
@@ -47,6 +89,7 @@ class DecryptedPayload {
       if (strokeDocumentJson != null) 'stroke_doc': strokeDocumentJson,
       if (pngBytesBase64 != null) 'png_b64': pngBytesBase64,
       if (senderDisplayName != null) 'sender_name': senderDisplayName,
+      if (blobReference != null) 'blob_ref': blobReference!.toJson(),
     };
     return Uint8List.fromList(utf8.encode(jsonEncode(map)));
   }
@@ -62,6 +105,7 @@ class DecryptedPayload {
       if (rawType == null || rawCreated == null) {
         throw const EnvelopeFormatException('Pflichtfelder type/created_at fehlen im Payload.');
       }
+      final rawBlobRef = decoded['blob_ref'];
       return DecryptedPayload(
         type: SketchPayloadType.fromWire(rawType),
         createdAt: DateTime.parse(rawCreated).toUtc(),
@@ -69,6 +113,9 @@ class DecryptedPayload {
         strokeDocumentJson: decoded['stroke_doc'] as Map<String, dynamic>?,
         pngBytesBase64: decoded['png_b64'] as String?,
         senderDisplayName: decoded['sender_name'] as String?,
+        blobReference: rawBlobRef is Map<String, dynamic>
+            ? EncryptedBlobReference.fromJson(rawBlobRef)
+            : null,
       );
     } on EnvelopeFormatException {
       rethrow;
@@ -80,11 +127,13 @@ class DecryptedPayload {
 
 /// Wire representation of an E2EE-encrypted message stored in `encrypted_messages`.
 ///
-/// Envelope Version 1 (prototype contract, pending formal cryptographic audit):
+/// Envelope Version 2 (sender-authenticated AEAD):
 /// - `ciphertext` contains Base64-encoded JSON carrying:
-///   - `epk`: sender's ephemeral X25519 public key (Base64)
+///   - `epk`: sender's ephemeral X25519 public key (Base64, 32 B)
 ///   - `ct`: AES-256-GCM ciphertext bytes (Base64)
-///   - `mac`: AES-256-GCM 16-byte authentication tag (Base64)
+///   - `mac`: AES-256-GCM authentication tag (Base64, 16 B)
+///   - `sik`: sender's Ed25519 identity public key (Base64, 32 B)
+///   - `sig`: Ed25519 signature over the full envelope transcript (Base64, 64 B)
 /// - `nonce` is the Base64-encoded 12-byte AES-GCM nonce.
 class EncryptedEnvelope {
   const EncryptedEnvelope({
@@ -100,7 +149,8 @@ class EncryptedEnvelope {
     required this.createdAt,
   });
 
-  static const int currentVersion = 1;
+  static const int legacyVersion = 1;
+  static const int currentVersion = 2;
 
   final String id;
   final String circleId;
@@ -161,9 +211,9 @@ class EncryptedEnvelope {
         );
       }
 
-      if (version != currentVersion) {
+      if (version != legacyVersion && version != currentVersion) {
         throw EnvelopeFormatException(
-          'Nicht unterstützte envelope_version: $version (erwartet: $currentVersion).',
+          'Nicht unterstützte envelope_version: $version (erwartet: $legacyVersion oder $currentVersion).',
         );
       }
 
