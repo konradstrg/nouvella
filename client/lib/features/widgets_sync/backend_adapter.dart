@@ -43,6 +43,17 @@ abstract class BackendAdapter {
 
   Future<List<Circle>> listCircles();
 
+  /// Creates a short-lived invite for [circleId] (owner-only on server).
+  Future<CircleInvite> createCircleInvite({
+    required String circleId,
+    int ttlHours = 24,
+    int maxUses = 5,
+  });
+
+  /// Joins a circle using a plaintext invite [code] (hashed locally before RPC).
+  /// Returns the joined `circleId`.
+  Future<String> joinCircleByInvite(String code);
+
   Future<void> sendEncryptedEnvelope(EncryptedEnvelope envelope);
 
   Future<List<EncryptedEnvelope>> fetchEncryptedEnvelopes({

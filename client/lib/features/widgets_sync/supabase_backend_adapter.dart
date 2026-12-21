@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:nouvella/core/config/server_config.dart';
 import 'package:nouvella/features/auth/auth_models.dart';
 import 'package:nouvella/features/circles/circle_models.dart';
+import 'package:nouvella/features/circles/invite_code_helper.dart';
 import 'package:nouvella/features/e2ee/encrypted_envelope.dart';
 import 'package:nouvella/features/e2ee/key_manager.dart';
 import 'package:nouvella/features/widgets_sync/backend_adapter.dart';
@@ -227,6 +228,50 @@ class SupabaseBackendAdapter implements BackendAdapter {
         members: memberList,
       );
     }).toList(growable: false);
+  }
+
+  @override
+  Future<CircleInvite> createCircleInvite({
+    required String circleId,
+    int ttlHours = 24,
+    int maxUses = 5,
+  }) async {
+    final code = InviteCodeHelper.generateCode();
+    final codeHash = await InviteCodeHelper.hashCodeForServer(code);
+
+    final result = await _client.rpc(
+      'create_circle_invite',
+      params: <String, dynamic>{
+        'p_circle_id': circleId,
+        'p_code_hash': codeHash,
+        'p_ttl_hours': ttlHours,
+        'p_max_uses': maxUses,
+      },
+    );
+
+    final row = result is List
+        ? (result.first as Map<String, dynamic>)
+        : (result as Map<String, dynamic>);
+
+    return CircleInvite(
+      inviteId: row['invite_id'] as String,
+      circleId: row['circle_id'] as String,
+      code: code,
+      expiresAt: DateTime.parse(row['expires_at'] as String).toUtc(),
+      maxUses: (row['max_uses'] as num).toInt(),
+    );
+  }
+
+  @override
+  Future<String> joinCircleByInvite(String code) async {
+    final codeHash = await InviteCodeHelper.hashCodeForServer(code);
+    final circleId = await _client.rpc(
+      'join_circle_by_invite',
+      params: <String, dynamic>{
+        'p_code_hash': codeHash,
+      },
+    );
+    return circleId as String;
   }
 
   @override

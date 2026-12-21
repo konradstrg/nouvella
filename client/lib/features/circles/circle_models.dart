@@ -58,3 +58,22 @@ class Circle {
     );
   }
 }
+
+/// Short-lived circle invite created by a circle owner.
+/// [code] is ONLY shown locally to share out-of-band; the server stores only
+/// its SHA-256 hash.
+class CircleInvite {
+  const CircleInvite({
+    required this.inviteId,
+    required this.circleId,
+    required this.code,
+    required this.expiresAt,
+    required this.maxUses,
+  });
+
+  final String inviteId;
+  final String circleId;
+  final String code;
+  final DateTime expiresAt;
+  final int maxUses;
+}

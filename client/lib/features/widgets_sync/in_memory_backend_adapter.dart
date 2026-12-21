@@ -3,27 +3,50 @@ import 'dart:typed_data';
 import 'package:nouvella/core/config/server_config.dart';
 import 'package:nouvella/features/auth/auth_models.dart';
 import 'package:nouvella/features/circles/circle_models.dart';
+import 'package:nouvella/features/circles/invite_code_helper.dart';
 import 'package:nouvella/features/e2ee/encrypted_envelope.dart';
 import 'package:nouvella/features/e2ee/key_manager.dart';
 import 'package:nouvella/features/widgets_sync/backend_adapter.dart';
 import 'package:uuid/uuid.dart';
 
-/// Local in-memory [BackendAdapter] used when the app runs with the placeholder
-/// demo URL (no live Supabase required) or inside unit/widget tests.
+class _StoredInvite {
+  _StoredInvite({
+    required this.inviteId,
+    required this.circleId,
+    required this.expiresAt,
+    required this.maxUses,
+  });
+
+  final String inviteId;
+  final String circleId;
+  final DateTime expiresAt;
+  final int maxUses;
+  int usesCount = 0;
+}
+
+/// Local in-memory [BackendAdapter] for unit/widget tests and optional
+/// offline preview without a remote Supabase instance.
 class InMemoryBackendAdapter implements BackendAdapter {
   InMemoryBackendAdapter({
     ServerConfig? serverConfig,
     Uuid? uuid,
-  })  : _serverConfig = serverConfig ?? ServerConfig.defaults(),
+  })  : _serverConfig = serverConfig ??
+            const ServerConfig(
+              serverUrl: 'http://127.0.0.1:54321',
+              anonKey: 'offline-local-preview-key',
+              isCustom: false,
+            ),
         _uuid = uuid ?? const Uuid();
 
   final ServerConfig _serverConfig;
   final Uuid _uuid;
 
   AuthSession? _session;
-  final Map<String, DeviceRegistration> _devices = <String, DeviceRegistration>{};
+  final Map<String, DeviceRegistration> _devices =
+      <String, DeviceRegistration>{};
   final Map<String, PublicKeyBundle> _keyBundles = <String, PublicKeyBundle>{};
   final List<Circle> _circles = <Circle>[];
+  final Map<String, _StoredInvite> _invitesByHash = <String, _StoredInvite>{};
   final List<EncryptedEnvelope> _envelopes = <EncryptedEnvelope>[];
   final Map<String, Uint8List> _blobs = <String, Uint8List>{};
 
@@ -41,7 +64,7 @@ class InMemoryBackendAdapter implements BackendAdapter {
     }
     return const BackendHealthResult(
       reachable: true,
-      message: 'Lokaler Demo-Modus aktiv (kein Remote-Server kontaktiert).',
+      message: 'Lokaler Offline-Testmodus aktiv.',
       latencyMs: 1,
     );
   }
@@ -51,7 +74,7 @@ class InMemoryBackendAdapter implements BackendAdapter {
     _session ??= AuthSession(
       userId: _uuid.v4(),
       isAnonymous: true,
-      pseudonym: pseudonym ?? 'Demo-Gerät',
+      pseudonym: pseudonym ?? 'Lokales Gerät',
     );
     return _session!;
   }
@@ -104,6 +127,69 @@ class InMemoryBackendAdapter implements BackendAdapter {
   Future<List<Circle>> listCircles() async => List<Circle>.unmodifiable(_circles);
 
   @override
+  Future<CircleInvite> createCircleInvite({
+    required String circleId,
+    int ttlHours = 24,
+    int maxUses = 5,
+  }) async {
+    final code = InviteCodeHelper.generateCode();
+    final hash = await InviteCodeHelper.hashCodeForServer(code);
+    final inviteId = _uuid.v4();
+    final expiresAt = DateTime.now().toUtc().add(Duration(hours: ttlHours));
+    _invitesByHash[hash] = _StoredInvite(
+      inviteId: inviteId,
+      circleId: circleId,
+      expiresAt: expiresAt,
+      maxUses: maxUses,
+    );
+    return CircleInvite(
+      inviteId: inviteId,
+      circleId: circleId,
+      code: code,
+      expiresAt: expiresAt,
+      maxUses: maxUses,
+    );
+  }
+
+  @override
+  Future<String> joinCircleByInvite(String code) async {
+    final hash = await InviteCodeHelper.hashCodeForServer(code);
+    final stored = _invitesByHash[hash];
+    if (stored == null) {
+      throw StateError('Einladungscode ungültig oder abgelaufen.');
+    }
+    if (!stored.expiresAt.isAfter(DateTime.now().toUtc())) {
+      throw StateError('Einladungscode abgelaufen.');
+    }
+    if (stored.usesCount >= stored.maxUses) {
+      throw StateError('Maximale Nutzungen des Einladungscodes erreicht.');
+    }
+
+    final session = await signInAnonymously();
+    final idx = _circles.indexWhere((c) => c.id == stored.circleId);
+    if (idx != -1) {
+      final circle = _circles[idx];
+      final alreadyMember =
+          circle.members.any((m) => m.userId == session.userId);
+      if (!alreadyMember) {
+        _circles[idx] = circle.copyWith(
+          members: <CircleMember>[
+            ...circle.members,
+            CircleMember(
+              circleId: circle.id,
+              userId: session.userId,
+              role: CircleRole.member,
+              joinedAt: DateTime.now().toUtc(),
+            ),
+          ],
+        );
+        stored.usesCount++;
+      }
+    }
+    return stored.circleId;
+  }
+
+  @override
   Future<void> sendEncryptedEnvelope(EncryptedEnvelope envelope) async {
     _envelopes.insert(0, envelope);
   }
@@ -148,9 +234,7 @@ class InMemoryBackendAdapter implements BackendAdapter {
     required String circleId,
     required String messageId,
     required String senderDeviceId,
-  }) async {
-    // No-op in local demo mode.
-  }
+  }) async {}
 
   @override
   Future<void> dispose() async {}
