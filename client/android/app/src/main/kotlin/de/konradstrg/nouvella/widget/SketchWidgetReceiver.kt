@@ -1,53 +1,141 @@
 package de.konradstrg.nouvella.widget
 
+import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
-import android.appwidget.AppWidgetProvider
 import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.view.View
+import android.widget.RemoteViews
+import de.konradstrg.nouvella.MainActivity
+import de.konradstrg.nouvella.R
+import es.antonborri.home_widget.HomeWidgetBackgroundReceiver
+import es.antonborri.home_widget.HomeWidgetProvider
+import java.io.File
 
 /**
- * WidgetSketch (Nouvella) - Android Home-Screen Widget Scaffold.
+ * WidgetSketch (Nouvella) - Android Home-Screen AppWidgetProvider.
  *
- * This lightweight [AppWidgetProvider] compiles out of the box without extra
- * Gradle dependencies and matches `NativeHomeWidgetBridge.androidProviderName`
- * (`de.konradstrg.nouvella.widget.SketchWidgetReceiver`).
+ * Reads ONLY locally decrypted preview snapshots stored by `package:home_widget`
+ * in `HomeWidgetPreferences`. Private E2EE keys never enter SharedPreferences.
  *
- * HOW TO COMPLETE (see `ANDROID_WIDGET_GUIDE.md`):
- * 1. Register this receiver in `AndroidManifest.xml` with `APPWIDGET_UPDATE`.
- * 2. Add `res/xml/sketch_widget_info.xml` and either a RemoteViews layout OR
- *    migrate to Jetpack Glance (`androidx.glance:glance-appwidget`):
- *
- * ```kotlin
- * // Example Jetpack Glance migration once `androidx.glance:glance-appwidget` is added:
- * // class SketchGlanceWidget : GlanceAppWidget() {
- * //   override suspend fun provideGlance(context: Context, id: GlanceId) {
- * //     val prefs = context.getSharedPreferences("HomeWidgetPreferences", Context.MODE_PRIVATE)
- * //     val caption = prefs.getString("ws_latest_caption", "Noch keine Skizze") ?: ""
- * //     val imagePath = prefs.getString("ws_latest_image_path", null)
- * //     provideContent { /* Glance Image + Text UI */ }
- * //   }
- * // }
- * ```
- *
- * SECURITY NOTE:
- * Only locally decrypted preview snapshots are read from `HomeWidgetPreferences`
- * (written by `package:home_widget`). Private E2EE keys never enter SharedPreferences.
+ * Features:
+ * - Safe Bitmap downscaling (<= 512px) to prevent RemoteViews TransactionTooLargeException
+ * - Tap widget body to open MainActivity
+ * - Tap refresh icon to trigger headless Dart E2EE background sync via HomeWidgetBackgroundReceiver
  */
-class SketchWidgetReceiver : AppWidgetProvider() {
+class SketchWidgetReceiver : HomeWidgetProvider() {
+
+    companion object {
+        private const val KEY_CAPTION = "ws_latest_caption"
+        private const val KEY_IMAGE_PATH = "ws_latest_image_path"
+        private const val KEY_UPDATED_AT = "ws_latest_updated_at"
+        private const val MAX_BITMAP_DIM_PX = 512
+        private const val ACTION_BACKGROUND = "es.antonborri.home_widget.action.BACKGROUND"
+    }
 
     override fun onUpdate(
         context: Context,
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
+        widgetData: SharedPreferences,
     ) {
-        val prefs = context.getSharedPreferences("HomeWidgetPreferences", Context.MODE_PRIVATE)
-        val latestCaption = prefs.getString("ws_latest_caption", null)
-        val latestImagePath = prefs.getString("ws_latest_image_path", null)
+        val caption = widgetData.getString(KEY_CAPTION, null)?.trim()
+        val imagePath = widgetData.getString(KEY_IMAGE_PATH, null)
+        val updatedAtRaw = widgetData.getString(KEY_UPDATED_AT, null)
 
-        // TODO(android-widget): Bind latestCaption & decoded Bitmap (downscaled!)
-        // from latestImagePath into RemoteViews or a Jetpack Glance composable
-        // and call `appWidgetManager.updateAppWidget(widgetId, views)`.
-        if (latestCaption == null && latestImagePath == null) {
-            return
+        val bitmap = decodeDownscaledBitmap(imagePath)
+        val hasCaption = !caption.isNullOrEmpty()
+        val hasContent = bitmap != null || hasCaption
+
+        for (widgetId in appWidgetIds) {
+            val views = RemoteViews(context.packageName, R.layout.sketch_widget_layout)
+
+            if (bitmap != null) {
+                views.setImageViewBitmap(R.id.widget_sketch_image, bitmap)
+                views.setViewVisibility(R.id.widget_sketch_image, View.VISIBLE)
+            } else {
+                views.setViewVisibility(R.id.widget_sketch_image, View.GONE)
+            }
+
+            views.setViewVisibility(
+                R.id.widget_empty_text,
+                if (hasContent) View.GONE else View.VISIBLE,
+            )
+
+            if (hasCaption) {
+                views.setTextViewText(R.id.widget_caption_text, caption)
+                val shortTime = formatShortTimestamp(updatedAtRaw)
+                views.setTextViewText(R.id.widget_updated_text, shortTime)
+                views.setViewVisibility(
+                    R.id.widget_updated_text,
+                    if (shortTime.isNotEmpty()) View.VISIBLE else View.GONE,
+                )
+                views.setViewVisibility(R.id.widget_caption_container, View.VISIBLE)
+            } else {
+                views.setViewVisibility(R.id.widget_caption_container, View.GONE)
+            }
+
+            // Tap widget body -> open app
+            val launchIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val launchPendingIntent = PendingIntent.getActivity(
+                context,
+                widgetId,
+                launchIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            views.setOnClickPendingIntent(R.id.widget_root, launchPendingIntent)
+
+            // Tap refresh button -> run headless Dart sync callback without opening app
+            val refreshIntent = Intent(context, HomeWidgetBackgroundReceiver::class.java).apply {
+                action = ACTION_BACKGROUND
+                data = Uri.parse("nouvella://widget-refresh")
+            }
+            val refreshPendingIntent = PendingIntent.getBroadcast(
+                context,
+                widgetId + 10000,
+                refreshIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            views.setOnClickPendingIntent(R.id.widget_refresh_button, refreshPendingIntent)
+
+            appWidgetManager.updateAppWidget(widgetId, views)
         }
+    }
+
+    private fun decodeDownscaledBitmap(path: String?): Bitmap? {
+        if (path.isNullOrBlank()) return null
+        val file = File(path)
+        if (!file.exists() || !file.canRead()) return null
+
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+            var sampleSize = 1
+            while (
+                bounds.outWidth / sampleSize > MAX_BITMAP_DIM_PX ||
+                bounds.outHeight / sampleSize > MAX_BITMAP_DIM_PX
+            ) {
+                sampleSize *= 2
+            }
+
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            BitmapFactory.decodeFile(file.absolutePath, decodeOpts)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun formatShortTimestamp(iso: String?): String {
+        if (iso.isNullOrBlank() || iso.length < 16) return ""
+        // Compact UTC timestamp preview (YYYY-MM-DD HH:MM)
+        return iso.substring(0, 16).replace('T', ' ')
     }
 }
