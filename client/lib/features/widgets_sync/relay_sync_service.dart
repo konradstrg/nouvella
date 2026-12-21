@@ -7,9 +7,11 @@ import 'package:nouvella/features/e2ee/cipher_service.dart';
 import 'package:nouvella/features/e2ee/crypto_exceptions.dart';
 import 'package:nouvella/features/e2ee/encrypted_envelope.dart';
 import 'package:nouvella/features/e2ee/key_manager.dart';
+import 'package:nouvella/features/e2ee/peer_trust_store.dart';
 import 'package:nouvella/features/widgets_sync/backend_adapter.dart';
 import 'package:nouvella/features/widgets_sync/home_widget_bridge.dart';
 import 'package:nouvella/features/widgets_sync/local_widget_store.dart';
+import 'package:uuid/uuid.dart';
 
 /// Summary returned by [RelaySyncService.syncCircle].
 class SyncReport {
@@ -19,6 +21,7 @@ class SyncReport {
     required this.skippedCount,
     required this.prunedExpiredCount,
     required this.widgetUpdated,
+    this.keyChangeAlerts = const <PeerTrustEvaluation>[],
   });
 
   final int fetchedEnvelopes;
@@ -26,14 +29,15 @@ class SyncReport {
   final int skippedCount;
   final int prunedExpiredCount;
   final bool widgetUpdated;
+  final List<PeerTrustEvaluation> keyChangeAlerts;
 }
 
-/// Orchestrates the E2EE widget sync pipeline:
-/// 1. Encrypts outgoing sketches per recipient device public key and uploads to relay.
-/// 2. Fetches incoming encrypted envelopes for a circle.
-/// 3. Decrypts envelopes locally with the device's private key.
-/// 4. Stores decrypted messages locally, prunes expired TTL items, and triggers
-///    [HomeWidgetBridge] to refresh the native home-screen widget.
+/// Orchestrates the hardened E2EE widget sync pipeline:
+/// 1. Verifies recipient Ed25519-signed prekeys and TOFU trust state before encrypting.
+/// 2. Offloads large payloads (> 48 KiB) to private bucket `encrypted-blobs`.
+/// 3. Signs & encrypts outgoing envelopes (v2) per recipient device.
+/// 4. Fetches incoming envelopes, verifies sender Ed25519 signature, decrypts
+///    inline or offloaded blobs, prunes expired TTLs, and updates the home widget.
 class RelaySyncService {
   RelaySyncService({
     required this._backend,
@@ -41,39 +45,119 @@ class RelaySyncService {
     required this._cipherService,
     required this._localStore,
     required this._widgetBridge,
+    PeerTrustStore? peerTrustStore,
     CanvasExporter? canvasExporter,
-  }) : _canvasExporter = canvasExporter ?? const CanvasExporter();
+    Uuid? uuid,
+    this.blobOffloadThresholdBytes = 48 * 1024,
+  })  : _peerTrustStore = peerTrustStore ?? InMemoryPeerTrustStore(),
+        _canvasExporter = canvasExporter ?? const CanvasExporter(),
+        _uuid = uuid ?? const Uuid();
 
   final BackendAdapter _backend;
   final KeyManager _keyManager;
   final CipherService _cipherService;
   final LocalWidgetStore _localStore;
   final HomeWidgetBridge _widgetBridge;
+  final PeerTrustStore _peerTrustStore;
   final CanvasExporter _canvasExporter;
+  final Uuid _uuid;
 
-  /// Encrypts [payload] for every device key bundle in [circleId] and uploads
-  /// the resulting envelopes to the relay backend.
+  /// Payloads larger than this byte threshold are encrypted symmetrically and
+  /// uploaded to private storage bucket `encrypted-blobs`.
+  final int blobOffloadThresholdBytes;
+
+  /// Encrypts [payload] for every verified & trusted device key bundle in
+  /// [circleId] and uploads the resulting v2 signed envelopes to the relay.
+  ///
+  /// Throws [UntrustedPeerKeyException] if any peer device's identity key
+  /// changed unexpectedly (caller should surface the alert so the user can
+  /// verify fingerprints out-of-band before approving).
   Future<int> sendSketchToCircle({
     required String circleId,
     required String senderDeviceId,
     required DecryptedPayload payload,
     Duration ttl = const Duration(days: 7),
+    List<PeerTrustEvaluation>? outKeyChanges,
   }) async {
+    final senderKeyPair = await _keyManager.getOrCreateDeviceKeyPair();
     final keyBundles = await _backend.fetchCircleKeyBundles(circleId);
     if (keyBundles.isEmpty) {
       throw StateError('Keine Empfänger-Key-Bundles für Kreis $circleId gefunden.');
     }
 
+    // 1. Verify prekey signatures and TOFU trust before encrypting anything
+    final trustedBundles = <PublicKeyBundle>[];
+    final changedKeys = <PeerTrustEvaluation>[];
+
+    for (final bundle in keyBundles) {
+      final isOwnDevice = bundle.deviceId == senderDeviceId;
+      if (bundle.signedPreKeySignatureBase64 != null) {
+        final validSig = await _keyManager.verifyPublicKeyBundle(bundle);
+        if (!validSig) {
+          throw SignatureVerificationException(
+            'Prekey-Signatur für Gerät ${bundle.deviceId} ist ungültig.',
+          );
+        }
+      }
+
+      if (!isOwnDevice) {
+        final trust = await _peerTrustStore.evaluateAndPin(bundle);
+        if (!trust.isTrusted) {
+          changedKeys.add(trust);
+          continue;
+        }
+      }
+
+      trustedBundles.add(bundle);
+    }
+
+    if (changedKeys.isNotEmpty) {
+      outKeyChanges?.addAll(changedKeys);
+      throw UntrustedPeerKeyException(
+        'Identitätsschlüssel von ${changedKeys.length} Gerät(en) hat sich geändert. '
+        'Bitte prüfe den Fingerprint im Tab „Kreise“ vor dem Senden.',
+      );
+    }
+
+    // 2. Optionally offload large payloads to private `encrypted-blobs` bucket
+    final rawPayloadBytes = payload.toUtf8Bytes();
+    DecryptedPayload envelopePayload = payload;
+    String? sharedStoragePath;
+
+    if (rawPayloadBytes.length > blobOffloadThresholdBytes) {
+      final blobMessageId = _uuid.v4();
+      final storagePath = '$circleId/$blobMessageId.bin';
+      final encryptedBlob = await _cipherService.encryptBlob(
+        plaintextBytes: rawPayloadBytes,
+        circleId: circleId,
+        storagePath: storagePath,
+      );
+      await _backend.uploadEncryptedBlob(
+        circleId: circleId,
+        messageId: blobMessageId,
+        encryptedBytes: encryptedBlob.ciphertextBytes,
+      );
+      sharedStoragePath = storagePath;
+      envelopePayload = DecryptedPayload(
+        type: SketchPayloadType.blobPointer,
+        createdAt: payload.createdAt,
+        blobReference: encryptedBlob.reference,
+      );
+    }
+
+    // 3. Encrypt & sign one envelope per trusted recipient device
     var sentCount = 0;
     String? lastMessageId;
 
-    for (final bundle in keyBundles) {
+    for (final bundle in trustedBundles) {
       final envelope = await _cipherService.encryptEnvelope(
-        payload: payload,
+        payload: envelopePayload,
         circleId: circleId,
         senderDeviceId: senderDeviceId,
         recipientDeviceId: bundle.deviceId,
         recipientPublicKeyBase64: bundle.signedPreKeyBase64,
+        senderKeyPair: senderKeyPair,
+        storagePath: sharedStoragePath,
         ttl: ttl,
       );
       await _backend.sendEncryptedEnvelope(envelope);
@@ -96,14 +180,45 @@ class RelaySyncService {
     return sentCount;
   }
 
-  /// Fetches encrypted envelopes for [circleId], decrypts those addressed to
-  /// this device, prunes expired local items, and updates the native home widget.
+  /// Fetches encrypted envelopes for [circleId], verifies sender Ed25519
+  /// signatures & TOFU trust, decrypts inline or offloaded blobs, prunes
+  /// expired local items, and updates the native home widget.
   Future<SyncReport> syncCircle({
     required String circleId,
     required String localDeviceId,
   }) async {
     final localKeyPair = await _keyManager.getOrCreateDeviceKeyPair();
     final envelopes = await _backend.fetchEncryptedEnvelopes(circleId: circleId);
+    final bundles = await _backend.fetchCircleKeyBundles(circleId);
+
+    final bundleByDevice = <String, PublicKeyBundle>{
+      for (final b in bundles) b.deviceId: b,
+    };
+
+    final keyChangeAlerts = <PeerTrustEvaluation>[];
+    final trustedIdentityByDevice = <String, String>{};
+
+    for (final bundle in bundles) {
+      if (bundle.deviceId == localDeviceId) {
+        trustedIdentityByDevice[bundle.deviceId] =
+            localKeyPair.identityPublicKeyBase64;
+        continue;
+      }
+
+      if (bundle.signedPreKeySignatureBase64 != null) {
+        final sigOk = await _keyManager.verifyPublicKeyBundle(bundle);
+        if (!sigOk) {
+          continue;
+        }
+      }
+
+      final evaluation = await _peerTrustStore.evaluateAndPin(bundle);
+      if (!evaluation.isTrusted) {
+        keyChangeAlerts.add(evaluation);
+        continue;
+      }
+      trustedIdentityByDevice[bundle.deviceId] = bundle.identityPublicKeyBase64;
+    }
 
     var decryptedCount = 0;
     var skippedCount = 0;
@@ -115,11 +230,38 @@ class RelaySyncService {
         continue;
       }
 
+      // If sender device exists in circle bundles and had a key change, skip until approved
+      final senderBundle = bundleByDevice[envelope.senderDeviceId];
+      final expectedSenderIdentity =
+          trustedIdentityByDevice[envelope.senderDeviceId];
+      if (senderBundle != null &&
+          envelope.senderDeviceId != localDeviceId &&
+          expectedSenderIdentity == null) {
+        skippedCount++;
+        continue;
+      }
+
       try {
-        final payload = await _cipherService.decryptEnvelope(
+        var payload = await _cipherService.decryptEnvelope(
           envelope: envelope,
           recipientKeyPair: localKeyPair,
+          expectedSenderIdentityPublicKeyBase64: expectedSenderIdentity,
         );
+
+        // Resolve offloaded encrypted blob if present
+        if (payload.type == SketchPayloadType.blobPointer &&
+            payload.blobReference != null) {
+          final blobBytes = await _backend.downloadEncryptedBlob(
+            payload.blobReference!.storagePath,
+          );
+          final clearBlobBytes = await _cipherService.decryptBlob(
+            ciphertextBytes: blobBytes,
+            reference: payload.blobReference!,
+            circleId: envelope.circleId,
+          );
+          payload = DecryptedPayload.fromUtf8Bytes(clearBlobBytes);
+        }
+
         await _localStore.save(
           StoredWidgetMessage(
             messageId: envelope.id,
@@ -132,6 +274,8 @@ class RelaySyncService {
         );
         decryptedCount++;
       } on CryptoException {
+        skippedCount++;
+      } catch (_) {
         skippedCount++;
       }
     }
@@ -175,6 +319,7 @@ class RelaySyncService {
       skippedCount: skippedCount,
       prunedExpiredCount: pruned,
       widgetUpdated: widgetUpdated,
+      keyChangeAlerts: keyChangeAlerts,
     );
   }
 

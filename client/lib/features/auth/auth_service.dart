@@ -81,4 +81,23 @@ class AuthService {
 
     return (session: session, device: registration, bundle: bundle);
   }
+
+  /// Rotates the device's X25519 prekey (keeping the Ed25519 identity key
+  /// stable) and republishes the newly signed [PublicKeyBundle].
+  Future<PublicKeyBundle> rotatePreKeyAndRepublish() async {
+    final currentSession = _session;
+    final currentDevice = _device;
+    if (currentSession == null || currentDevice == null) {
+      throw StateError('Gerät ist noch nicht initialisiert.');
+    }
+
+    await _keyManager.rotateDeviceKeyPair();
+    final updatedBundle = await _keyManager.exportPublicKeyBundle(
+      userId: currentSession.userId,
+      deviceId: currentDevice.id,
+    );
+    await _backend.publishKeyBundle(updatedBundle);
+    _publicKeyBundle = updatedBundle;
+    return updatedBundle;
+  }
 }

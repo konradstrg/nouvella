@@ -122,25 +122,86 @@ class CirclesScreen extends StatelessWidget {
     final circles = controller.circles;
     final bundle = controller.publicKeyBundle;
     final selectedCircle = controller.selectedCircle;
+    final keyChangeAlerts = controller.keyChangeAlerts;
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        if (keyChangeAlerts.isNotEmpty)
+          SectionCard(
+            title: 'Sicherheitswarnung: Schlüssel geändert',
+            subtitle:
+                'Bitte vergleiche den Fingerprint persönlich mit deinem Kontakt (Neuinstallation oder MITM).',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final alert in keyChangeAlerts) ...[
+                  Text(
+                    'Gerät: ${alert.bundle.deviceId.substring(0, 8)}…',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  Text(
+                    'Alt: ${alert.previousFingerprint ?? '-'}',
+                    style: const TextStyle(fontFamily: 'monospace'),
+                  ),
+                  Text(
+                    'Neu: ${alert.currentFingerprint}',
+                    style: const TextStyle(fontFamily: 'monospace'),
+                  ),
+                  const SizedBox(height: 6),
+                  FilledButton.tonalIcon(
+                    onPressed: controller.isBusy
+                        ? null
+                        : () => controller.acceptPeerKeyChange(alert.bundle),
+                    icon: const Icon(Icons.verified_user),
+                    label: const Text('Neuen Schlüssel akzeptieren'),
+                  ),
+                  const Divider(),
+                ],
+              ],
+            ),
+          ),
         SectionCard(
           title: 'Mein Gerät (E2EE-Identität)',
           subtitle:
-              'Nur der öffentliche Schlüssel wird mit Kreis-Mitgliedern geteilt',
+              'Ed25519-Identität + signierter X25519-Prekey (nur öffentliche Schlüssel werden geteilt)',
+          trailing: OutlinedButton.icon(
+            onPressed: controller.isBusy
+                ? null
+                : () async {
+                    try {
+                      final updated = await controller.rotateLocalPreKey();
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            'Prekey rotiert (jetzt v${updated.keyVersion}, Identität unverändert).',
+                          ),
+                        ),
+                      );
+                    } catch (e) {
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('Rotation fehlgeschlagen: $e')),
+                      );
+                    }
+                  },
+            icon: const Icon(Icons.key),
+            label: const Text('Prekey rotieren'),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SelectableText('Device-ID: ${controller.device?.id ?? '-'}'),
               const SizedBox(height: 4),
               SelectableText(
-                'Public-Key-Fingerprint: ${bundle?.shortFingerprint ?? '-'}',
+                'Ed25519-Fingerprint: ${bundle?.shortFingerprint ?? '-'}',
                 style: const TextStyle(fontFamily: 'monospace'),
               ),
               const SizedBox(height: 4),
-              Text('Key-Version: v${bundle?.keyVersion ?? 1}'),
+              Text(
+                'Prekey-Version: v${bundle?.keyVersion ?? 1} • Signiert: ${bundle?.signedPreKeySignatureBase64 != null ? 'ja' : 'nein'}',
+              ),
             ],
           ),
         ),

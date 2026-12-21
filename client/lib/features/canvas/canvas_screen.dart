@@ -91,12 +91,14 @@ class _CanvasScreenState extends State<CanvasScreen> {
         circleId: widget.controller.selectedCircleId ?? 'local-self-test',
         senderDeviceId: widget.controller.device?.id ?? 'local-device',
         recipientDeviceId: widget.controller.device?.id ?? 'local-device',
-        recipientPublicKeyBase64: localPair.publicKeyBase64,
+        recipientPublicKeyBase64: localPair.preKeyPublicBase64,
+        senderKeyPair: localPair,
       );
 
       final decrypted = await widget.controller.cipherService.decryptEnvelope(
         envelope: envelope,
         recipientKeyPair: localPair,
+        expectedSenderIdentityPublicKeyBase64: localPair.identityPublicKeyBase64,
       );
 
       if (!mounted) return;

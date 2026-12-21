@@ -6,9 +6,11 @@ import 'package:nouvella/core/storage/secure_storage.dart';
 import 'package:nouvella/features/auth/auth_models.dart';
 import 'package:nouvella/features/auth/auth_service.dart';
 import 'package:nouvella/features/circles/circle_models.dart';
+import 'package:nouvella/features/circles/circle_name_store.dart';
 import 'package:nouvella/features/e2ee/cipher_service.dart';
 import 'package:nouvella/features/e2ee/encrypted_envelope.dart';
 import 'package:nouvella/features/e2ee/key_manager.dart';
+import 'package:nouvella/features/e2ee/peer_trust_store.dart';
 import 'package:nouvella/features/supporter/supporter_billing_service.dart';
 import 'package:nouvella/features/widgets_sync/backend_adapter.dart';
 import 'package:nouvella/features/widgets_sync/home_widget_bridge.dart';
@@ -27,6 +29,8 @@ class AppController extends ChangeNotifier {
     SecureStorage? secureStorage,
     KeyManager? keyManager,
     CipherService? cipherService,
+    PeerTrustStore? peerTrustStore,
+    CircleNameStore? circleNameStore,
     LocalWidgetStore? localWidgetStore,
     HomeWidgetBridge? homeWidgetBridge,
     SupporterBillingService? supporterBillingService,
@@ -34,6 +38,8 @@ class AppController extends ChangeNotifier {
   })  : _configStore = configStore ?? SharedPrefsServerConfigStore(),
         _secureStorage = secureStorage ?? FlutterSecureStorageAdapter(),
         _cipherService = cipherService ?? X25519AesGcmCipherService(),
+        _peerTrustStore = peerTrustStore ?? SharedPrefsPeerTrustStore(),
+        _circleNameStore = circleNameStore ?? SharedPrefsCircleNameStore(),
         _localWidgetStore = localWidgetStore ??
             (kIsWeb ? InMemoryLocalWidgetStore() : FileLocalWidgetStore()),
         _homeWidgetBridge = homeWidgetBridge ?? const NativeHomeWidgetBridge(),
@@ -51,6 +57,8 @@ class AppController extends ChangeNotifier {
   final SecureStorage _secureStorage;
   late final KeyManager _keyManager;
   final CipherService _cipherService;
+  final PeerTrustStore _peerTrustStore;
+  final CircleNameStore _circleNameStore;
   final LocalWidgetStore _localWidgetStore;
   final HomeWidgetBridge _homeWidgetBridge;
   final SupporterBillingService supporterBillingService;
@@ -71,6 +79,7 @@ class AppController extends ChangeNotifier {
   String? _selectedCircleId;
   List<StoredWidgetMessage> _inboxMessages = const <StoredWidgetMessage>[];
   SyncReport? _lastSyncReport;
+  List<PeerTrustEvaluation> _keyChangeAlerts = const <PeerTrustEvaluation>[];
 
   bool get isInitialized => _initialized;
   bool get isBusy => _busy;
@@ -92,6 +101,8 @@ class AppController extends ChangeNotifier {
       _circles.where((c) => c.id == _selectedCircleId).firstOrNull;
   List<StoredWidgetMessage> get inboxMessages => _inboxMessages;
   SyncReport? get lastSyncReport => _lastSyncReport;
+  List<PeerTrustEvaluation> get keyChangeAlerts => _keyChangeAlerts;
+  PeerTrustStore get peerTrustStore => _peerTrustStore;
 
   Future<void> initialize() async {
     _setBusy(true);
@@ -131,6 +142,7 @@ class AppController extends ChangeNotifier {
       cipherService: _cipherService,
       localStore: _localWidgetStore,
       widgetBridge: _homeWidgetBridge,
+      peerTrustStore: _peerTrustStore,
     );
 
     _backend = backend;
@@ -139,19 +151,29 @@ class AppController extends ChangeNotifier {
     _offlinePreview = offline;
 
     await authService.initializeDevice();
-    _circles = await backend.listCircles();
+    _circles = await _applyLocalCircleNames(await backend.listCircles());
     if (_circles.isEmpty) {
-      final defaultCircle = await backend.createCircle(
-        localName: offline ? 'Offline-Kreis' : 'Mein Kreis',
-      );
+      final defaultName = offline ? 'Offline-Kreis' : 'Mein Kreis';
+      final defaultCircle = await backend.createCircle(localName: defaultName);
+      await _circleNameStore.setName(defaultCircle.id, defaultName);
       _circles = <Circle>[defaultCircle];
     }
     _selectedCircleId = _circles.isNotEmpty ? _circles.first.id : null;
     _inboxMessages = await syncService.loadValidLocalMessages();
+    _keyChangeAlerts = const <PeerTrustEvaluation>[];
     await _resubscribeRealtime();
     _statusMessage = offline
         ? 'Offline-Vorschau aktiv (keine Serververbindung).'
         : 'Verbunden mit ${backend.serverConfig.normalizedUrl}';
+  }
+
+  Future<List<Circle>> _applyLocalCircleNames(List<Circle> circles) async {
+    final savedNames = await _circleNameStore.loadAll();
+    return circles
+        .map((c) => savedNames.containsKey(c.id)
+            ? c.copyWith(localName: savedNames[c.id])
+            : c)
+        .toList(growable: false);
   }
 
   Future<void> _resubscribeRealtime() async {
@@ -257,8 +279,10 @@ class AppController extends ChangeNotifier {
     }
     _setBusy(true);
     try {
-      final created = await backend.createCircle(localName: name.trim());
-      _circles = await backend.listCircles();
+      final trimmed = name.trim();
+      final created = await backend.createCircle(localName: trimmed);
+      await _circleNameStore.setName(created.id, trimmed);
+      _circles = await _applyLocalCircleNames(await backend.listCircles());
       _selectedCircleId = created.id;
       await _resubscribeRealtime();
       return created;
@@ -296,7 +320,7 @@ class AppController extends ChangeNotifier {
     _setBusy(true);
     try {
       final joinedCircleId = await backend.joinCircleByInvite(rawCode);
-      _circles = await backend.listCircles();
+      _circles = await _applyLocalCircleNames(await backend.listCircles());
       _selectedCircleId = joinedCircleId;
       await _resubscribeRealtime();
       return joinedCircleId;
@@ -315,13 +339,22 @@ class AppController extends ChangeNotifier {
 
     _setBusy(true);
     try {
-      final count = await syncService.sendSketchToCircle(
-        circleId: circleId,
-        senderDeviceId: localDevice.id,
-        payload: payload,
-      );
-      await syncSelectedCircle();
-      return count;
+      final changed = <PeerTrustEvaluation>[];
+      try {
+        final count = await syncService.sendSketchToCircle(
+          circleId: circleId,
+          senderDeviceId: localDevice.id,
+          payload: payload,
+          outKeyChanges: changed,
+        );
+        await syncSelectedCircle();
+        return count;
+      } finally {
+        if (changed.isNotEmpty) {
+          _keyChangeAlerts = changed;
+          notifyListeners();
+        }
+      }
     } finally {
       _setBusy(false);
     }
@@ -339,9 +372,36 @@ class AppController extends ChangeNotifier {
       circleId: circleId,
       localDeviceId: localDevice.id,
     );
+    _keyChangeAlerts = _lastSyncReport!.keyChangeAlerts;
     _inboxMessages = await syncService.loadValidLocalMessages();
     notifyListeners();
     return _lastSyncReport;
+  }
+
+  /// Explicitly approves a peer device's new identity key after out-of-band
+  /// fingerprint comparison.
+  Future<void> acceptPeerKeyChange(PublicKeyBundle bundle) async {
+    await _peerTrustStore.acceptKeyChange(bundle);
+    _keyChangeAlerts = _keyChangeAlerts
+        .where((alert) => alert.bundle.deviceId != bundle.deviceId)
+        .toList(growable: false);
+    notifyListeners();
+    await syncSelectedCircle();
+  }
+
+  /// Rotates this device's X25519 prekey while preserving its Ed25519 identity
+  /// key and republishes the newly signed key bundle.
+  Future<PublicKeyBundle> rotateLocalPreKey() async {
+    final auth = _authService;
+    if (auth == null) {
+      throw StateError('Kein Server verbunden.');
+    }
+    _setBusy(true);
+    try {
+      return await auth.rotatePreKeyAndRepublish();
+    } finally {
+      _setBusy(false);
+    }
   }
 
   Future<int> pruneExpiredMessages() async {

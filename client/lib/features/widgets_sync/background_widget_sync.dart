@@ -4,6 +4,7 @@ import 'package:nouvella/core/storage/secure_storage.dart';
 import 'package:nouvella/features/auth/auth_service.dart';
 import 'package:nouvella/features/e2ee/cipher_service.dart';
 import 'package:nouvella/features/e2ee/key_manager.dart';
+import 'package:nouvella/features/e2ee/peer_trust_store.dart';
 import 'package:nouvella/features/widgets_sync/home_widget_bridge.dart';
 import 'package:nouvella/features/widgets_sync/local_widget_store.dart';
 import 'package:nouvella/features/widgets_sync/relay_sync_service.dart';
@@ -50,6 +51,7 @@ Future<void> widgetBackgroundCallback(Uri? uri) async {
       cipherService: cipherService,
       localStore: localStore,
       widgetBridge: widgetBridge,
+      peerTrustStore: SharedPrefsPeerTrustStore(),
     );
 
     final circles = await backend.listCircles();
