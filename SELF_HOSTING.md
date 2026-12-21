@@ -101,7 +101,7 @@ supabase functions deploy cleanup-expired --no-verify-jwt
 
 ### TTL-Cleanup per Cron einrichten
 
-Die Funktion `cleanup-expired` löscht abgelaufene Einträge aus `encrypted_messages` sowie zugehörige Blobs aus `encrypted-blobs`. Rufe sie regelmäßig (z. B. stündlich via System-Cron, Kubernetes CronJob oder `pg_cron` + `pg_net`) auf:
+Die Funktion `cleanup-expired` löscht abgelaufene Einträge aus `encrypted_messages` sowie zugehörige Blobs aus `encrypted-blobs`. Rufe sie regelmäßig (z. B. stündlich via System-Cron, Kubernetes CronJob oder direkt per `pg_cron` + `pg_net` – fertige Vorlage siehe [`supabase/cron_cleanup_example.sql`](supabase/cron_cleanup_example.sql)) auf:
 
 ```bash
 curl -X POST "https://<deine-supabase-domain>/functions/v1/cleanup-expired" \
