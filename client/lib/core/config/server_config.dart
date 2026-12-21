@@ -12,32 +12,50 @@ class ServerConfigValidationException implements Exception {
   String toString() => 'ServerConfigValidationException: $message';
 }
 
-/// Configuration pointing the Flutter client to either the default public
-/// community instance or a user-provided self-hosted Supabase instance.
+/// Configuration pointing the Flutter client to a Supabase instance.
+///
+/// Self-Hosting-First design:
+/// - By default [bundledDefault] returns `null`, so users connect to their own
+///   self-hosted or cloud Supabase instance during first launch.
+/// - If a distribution build explicitly supplies `WIDGETSKETCH_SUPABASE_URL`
+///   and `WIDGETSKETCH_SUPABASE_ANON_KEY` via `--dart-define`, [bundledDefault]
+///   returns that pre-configured instance (still overridable in Settings).
 class ServerConfig {
   const ServerConfig({
     required this.serverUrl,
     required this.anonKey,
-    this.isCustom = false,
+    this.isCustom = true,
   });
 
-  /// Default public instance placeholder. Replace with your production community
-  /// relay URL and publishable anon key before releasing official builds.
-  static const String defaultServerUrl = String.fromEnvironment(
+  static const String _bundledServerUrl = String.fromEnvironment(
     'WIDGETSKETCH_SUPABASE_URL',
-    defaultValue: 'https://relay.widgetsketch.example',
+    defaultValue: '',
   );
 
-  static const String defaultAnonKey = String.fromEnvironment(
+  static const String _bundledAnonKey = String.fromEnvironment(
     'WIDGETSKETCH_SUPABASE_ANON_KEY',
-    defaultValue: 'public-demo-anon-key-replace-in-production',
+    defaultValue: '',
   );
 
-  factory ServerConfig.defaults() => const ServerConfig(
-        serverUrl: defaultServerUrl,
-        anonKey: defaultAnonKey,
-        isCustom: false,
-      );
+  /// Optional build-time default server configuration. Returns `null` for
+  /// pure self-hosting (BYOS) builds.
+  static ServerConfig? bundledDefault() {
+    if (_bundledServerUrl.trim().isEmpty || _bundledAnonKey.trim().isEmpty) {
+      return null;
+    }
+    final error = validate(
+      serverUrl: _bundledServerUrl,
+      anonKey: _bundledAnonKey,
+    );
+    if (error != null) {
+      return null;
+    }
+    return ServerConfig(
+      serverUrl: _bundledServerUrl.trim().replaceAll(RegExp(r'/+$'), ''),
+      anonKey: _bundledAnonKey.trim(),
+      isCustom: false,
+    );
+  }
 
   final String serverUrl;
   final String anonKey;
@@ -47,7 +65,7 @@ class ServerConfig {
   String get normalizedUrl =>
       serverUrl.trim().replaceAll(RegExp(r'/+$'), '');
 
-  /// Validates the URL and anon key.
+  /// Validates the URL and publishable/anon key.
   ///
   /// Enforces HTTPS for remote hosts, while allowing `http://localhost`,
   /// `http://127.0.0.1`, and `http://10.0.2.2` (Android emulator) for local
@@ -65,7 +83,7 @@ class ServerConfig {
 
     final uri = Uri.tryParse(trimmedUrl);
     if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
-      return 'Ungültige Server URL. Beispiel: https://supabase.example.org';
+      return 'Ungültige Server URL. Beispiel: https://dein-projekt.supabase.co';
     }
 
     final isLocalHost = uri.host == 'localhost' ||
@@ -86,21 +104,21 @@ class ServerConfig {
     }
 
     if (trimmedKey.isEmpty) {
-      return 'Supabase Anon Key darf nicht leer sein.';
+      return 'Supabase Publishable / Anon Key darf nicht leer sein.';
     }
 
     if (trimmedKey.length < 16) {
-      return 'Supabase Anon Key ist zu kurz (mindestens 16 Zeichen).';
+      return 'Supabase Key ist zu kurz (mindestens 16 Zeichen).';
     }
 
     if (trimmedKey.contains(RegExp(r'\s'))) {
-      return 'Supabase Anon Key darf keine Leerzeichen enthalten.';
+      return 'Supabase Key darf keine Leerzeichen enthalten.';
     }
 
     return null;
   }
 
-  /// Creates a validated custom [ServerConfig] or throws
+  /// Creates a validated user-provided [ServerConfig] or throws
   /// [ServerConfigValidationException].
   factory ServerConfig.custom({
     required String serverUrl,
@@ -117,9 +135,32 @@ class ServerConfig {
     );
   }
 
-  /// True when the config still uses the placeholder demo URL.
-  bool get isPlaceholderDemo =>
-      normalizedUrl == 'https://relay.widgetsketch.example';
+  /// Exports a shareable `nouvella://connect?url=...&key=...` link so family
+  /// members or a second device can connect without typing URL and key manually.
+  String toConnectionUri() {
+    return Uri(
+      scheme: 'nouvella',
+      host: 'connect',
+      queryParameters: <String, String>{
+        'url': normalizedUrl,
+        'key': anonKey.trim(),
+      },
+    ).toString();
+  }
+
+  /// Parses a `nouvella://connect?url=...&key=...` link into a validated
+  /// [ServerConfig] or throws [ServerConfigValidationException].
+  factory ServerConfig.fromConnectionUri(String raw) {
+    final uri = Uri.tryParse(raw.trim());
+    if (uri == null || uri.scheme != 'nouvella' || uri.host != 'connect') {
+      throw const ServerConfigValidationException(
+        'Ungültiger Verbindungslink (erwartet: nouvella://connect?url=...&key=...).',
+      );
+    }
+    final url = uri.queryParameters['url'] ?? '';
+    final key = uri.queryParameters['key'] ?? '';
+    return ServerConfig.custom(serverUrl: url, anonKey: key);
+  }
 
   Map<String, dynamic> toJson() => {
         'serverUrl': normalizedUrl,
@@ -130,7 +171,7 @@ class ServerConfig {
   factory ServerConfig.fromJson(Map<String, dynamic> json) {
     final url = json['serverUrl'] as String? ?? '';
     final key = json['anonKey'] as String? ?? '';
-    final isCustom = json['isCustom'] as bool? ?? false;
+    final isCustom = json['isCustom'] as bool? ?? true;
 
     final error = validate(serverUrl: url, anonKey: key);
     if (error != null) {
@@ -158,34 +199,39 @@ class ServerConfig {
 
 /// Persistence abstraction for [ServerConfig].
 abstract class ServerConfigStore {
-  Future<ServerConfig> load();
+  Future<ServerConfig?> load();
   Future<void> save(ServerConfig config);
-  Future<ServerConfig> resetToDefault();
+  Future<ServerConfig?> clear();
 }
 
 /// Persists [ServerConfig] in [SharedPreferences].
 class SharedPrefsServerConfigStore implements ServerConfigStore {
-  SharedPrefsServerConfigStore({this._prefs});
+  SharedPrefsServerConfigStore({
+    this._prefs,
+    ServerConfig? Function()? bundledDefaultProvider,
+  }) : _bundledDefaultProvider =
+            bundledDefaultProvider ?? ServerConfig.bundledDefault;
 
   static const String _storageKey = 'widgetsketch_server_config_v1';
 
   SharedPreferences? _prefs;
+  final ServerConfig? Function() _bundledDefaultProvider;
 
   Future<SharedPreferences> _instance() async =>
       _prefs ??= await SharedPreferences.getInstance();
 
   @override
-  Future<ServerConfig> load() async {
+  Future<ServerConfig?> load() async {
     final prefs = await _instance();
     final raw = prefs.getString(_storageKey);
     if (raw == null || raw.isEmpty) {
-      return ServerConfig.defaults();
+      return _bundledDefaultProvider();
     }
     try {
       final decoded = jsonDecode(raw) as Map<String, dynamic>;
       return ServerConfig.fromJson(decoded);
     } catch (_) {
-      return ServerConfig.defaults();
+      return _bundledDefaultProvider();
     }
   }
 
@@ -203,19 +249,27 @@ class SharedPrefsServerConfigStore implements ServerConfigStore {
   }
 
   @override
-  Future<ServerConfig> resetToDefault() async {
+  Future<ServerConfig?> clear() async {
     final prefs = await _instance();
     await prefs.remove(_storageKey);
-    return ServerConfig.defaults();
+    return _bundledDefaultProvider();
   }
 }
 
 /// In-memory [ServerConfigStore] for unit tests and ephemeral sessions.
 class InMemoryServerConfigStore implements ServerConfigStore {
-  ServerConfig _current = ServerConfig.defaults();
+  InMemoryServerConfigStore({
+    ServerConfig? initialConfig,
+    ServerConfig? Function()? bundledDefaultProvider,
+  })  : _current = initialConfig,
+        _bundledDefaultProvider =
+            bundledDefaultProvider ?? ServerConfig.bundledDefault;
+
+  ServerConfig? _current;
+  final ServerConfig? Function() _bundledDefaultProvider;
 
   @override
-  Future<ServerConfig> load() async => _current;
+  Future<ServerConfig?> load() async => _current ?? _bundledDefaultProvider();
 
   @override
   Future<void> save(ServerConfig config) async {
@@ -230,8 +284,8 @@ class InMemoryServerConfigStore implements ServerConfigStore {
   }
 
   @override
-  Future<ServerConfig> resetToDefault() async {
-    _current = ServerConfig.defaults();
-    return _current;
+  Future<ServerConfig?> clear() async {
+    _current = null;
+    return _bundledDefaultProvider();
   }
 }
