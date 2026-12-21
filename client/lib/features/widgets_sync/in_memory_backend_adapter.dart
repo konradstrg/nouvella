@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:nouvella/core/config/server_config.dart';
@@ -49,6 +50,8 @@ class InMemoryBackendAdapter implements BackendAdapter {
   final Map<String, _StoredInvite> _invitesByHash = <String, _StoredInvite>{};
   final List<EncryptedEnvelope> _envelopes = <EncryptedEnvelope>[];
   final Map<String, Uint8List> _blobs = <String, Uint8List>{};
+  final Map<String, StreamController<String>> _circleStreams =
+      <String, StreamController<String>>{};
 
   @override
   ServerConfig get serverConfig => _serverConfig;
@@ -192,6 +195,19 @@ class InMemoryBackendAdapter implements BackendAdapter {
   @override
   Future<void> sendEncryptedEnvelope(EncryptedEnvelope envelope) async {
     _envelopes.insert(0, envelope);
+    final controller = _circleStreams[envelope.circleId];
+    if (controller != null && !controller.isClosed) {
+      controller.add(envelope.id);
+    }
+  }
+
+  @override
+  Stream<String> subscribeToCircleMessages(String circleId) {
+    final controller = _circleStreams.putIfAbsent(
+      circleId,
+      () => StreamController<String>.broadcast(),
+    );
+    return controller.stream;
   }
 
   @override
@@ -237,5 +253,10 @@ class InMemoryBackendAdapter implements BackendAdapter {
   }) async {}
 
   @override
-  Future<void> dispose() async {}
+  Future<void> dispose() async {
+    for (final controller in _circleStreams.values) {
+      await controller.close();
+    }
+    _circleStreams.clear();
+  }
 }

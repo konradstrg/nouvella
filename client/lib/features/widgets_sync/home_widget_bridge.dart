@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:home_widget/home_widget.dart';
+import 'package:nouvella/features/widgets_sync/background_widget_sync.dart';
 import 'package:path_provider/path_provider.dart';
 
 /// Data passed across the Flutter <-> Native Home-Screen Widget boundary
@@ -31,6 +32,10 @@ abstract class HomeWidgetBridge {
   Future<void> initialize();
   Future<void> publishWidgetSnapshot(WidgetDisplayPayload payload);
   Future<void> clearWidget();
+
+  /// Prompts the OS launcher to pin the home-screen widget (supported on
+  /// Android API 26+ launchers). Returns `true` if the pin request was sent.
+  Future<bool> requestPinWidget();
 }
 
 /// Concrete [HomeWidgetBridge] backed by `package:home_widget`.
@@ -39,11 +44,13 @@ class NativeHomeWidgetBridge implements HomeWidgetBridge {
     this.iosAppGroupId = 'group.de.konradstrg.nouvella.widgetsketch',
     this.iosWidgetKind = 'WidgetSketchHomeWidget',
     this.androidProviderName = 'de.konradstrg.nouvella.widget.SketchWidgetReceiver',
+    this.registerCallback = true,
   });
 
   final String iosAppGroupId;
   final String iosWidgetKind;
   final String androidProviderName;
+  final bool registerCallback;
 
   static const String keyMessageId = 'ws_latest_message_id';
   static const String keyCircleId = 'ws_latest_circle_id';
@@ -61,6 +68,9 @@ class NativeHomeWidgetBridge implements HomeWidgetBridge {
     if (!_isMobilePlatform) return;
     if (defaultTargetPlatform == TargetPlatform.iOS) {
       await HomeWidget.setAppGroupId(iosAppGroupId);
+    }
+    if (registerCallback) {
+      await HomeWidget.registerInteractivityCallback(widgetBackgroundCallback);
     }
   }
 
@@ -80,9 +90,7 @@ class NativeHomeWidgetBridge implements HomeWidgetBridge {
     await HomeWidget.saveWidgetData<String>(keyCircleId, payload.circleId);
     await HomeWidget.saveWidgetData<String>(keyCaption, payload.caption);
     await HomeWidget.saveWidgetData<String>(keyUpdatedAt, payload.updatedAtIso);
-    if (imageFilePath != null) {
-      await HomeWidget.saveWidgetData<String>(keyImagePath, imageFilePath);
-    }
+    await HomeWidget.saveWidgetData<String?>(keyImagePath, imageFilePath);
 
     await HomeWidget.updateWidget(
       iOSName: iosWidgetKind,
@@ -105,12 +113,26 @@ class NativeHomeWidgetBridge implements HomeWidgetBridge {
       qualifiedAndroidName: androidProviderName,
     );
   }
+
+  @override
+  Future<bool> requestPinWidget() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return false;
+    }
+    final supported = await HomeWidget.isRequestPinWidgetSupported() ?? false;
+    if (!supported) return false;
+    await HomeWidget.requestPinWidget(
+      qualifiedAndroidName: androidProviderName,
+    );
+    return true;
+  }
 }
 
 /// No-op [HomeWidgetBridge] for unit tests and desktop/web runs.
 class NoopHomeWidgetBridge implements HomeWidgetBridge {
   WidgetDisplayPayload? lastPublished;
   int updateCount = 0;
+  int pinRequestCount = 0;
 
   @override
   Future<void> initialize() async {}
@@ -125,5 +147,11 @@ class NoopHomeWidgetBridge implements HomeWidgetBridge {
   Future<void> clearWidget() async {
     lastPublished = null;
     updateCount++;
+  }
+
+  @override
+  Future<bool> requestPinWidget() async {
+    pinRequestCount++;
+    return true;
   }
 }

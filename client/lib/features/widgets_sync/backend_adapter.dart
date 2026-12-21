@@ -62,6 +62,10 @@ abstract class BackendAdapter {
     int limit = 20,
   });
 
+  /// Subscribes to realtime notifications when a new encrypted envelope is
+  /// inserted for [circleId]. Emits the new message ID (or empty string).
+  Stream<String> subscribeToCircleMessages(String circleId);
+
   /// Uploads an encrypted binary blob to private storage path `<circleId>/<messageId>.bin`.
   Future<String> uploadEncryptedBlob({
     required String circleId,

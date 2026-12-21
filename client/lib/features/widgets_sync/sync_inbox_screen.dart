@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nouvella/app/app_controller.dart';
 import 'package:nouvella/features/canvas/sketch_painter.dart';
@@ -13,13 +14,22 @@ class SyncInboxScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final messages = controller.inboxMessages;
     final report = controller.lastSyncReport;
+    final isAndroid =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
         SectionCard(
           title: 'Widget-Sync & TTL-Bereinigung',
-          subtitle: 'Holt verschlüsselte Envelopes ab, entschlüsselt lokal und aktualisiert das Widget',
+          subtitle:
+              'Holt verschlüsselte Envelopes ab, entschlüsselt lokal und aktualisiert das Home-Widget',
+          trailing: controller.isRealtimeActive
+              ? const Chip(
+                  avatar: Icon(Icons.bolt, size: 16),
+                  label: Text('Live-Sync'),
+                )
+              : null,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -39,12 +49,32 @@ class SyncInboxScreen extends StatelessWidget {
                       final pruned = await controller.pruneExpiredMessages();
                       if (!context.mounted) return;
                       ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('$pruned abgelaufene Einträge entfernt.')),
+                        SnackBar(
+                          content: Text('$pruned abgelaufene Einträge entfernt.'),
+                        ),
                       );
                     },
                     icon: const Icon(Icons.cleaning_services_outlined),
                     label: const Text('TTL prüfen'),
                   ),
+                  if (isAndroid)
+                    FilledButton.tonalIcon(
+                      onPressed: () async {
+                        final pinned = await controller.requestPinHomeWidget();
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              pinned
+                                  ? 'Widget-Anfrage an deinen Launcher gesendet.'
+                                  : 'Bitte füge „WidgetSketch“ manuell über den Home-Screen hinzu.',
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.add_to_home_screen),
+                      label: const Text('Auf Home-Screen legen'),
+                    ),
                 ],
               ),
               if (report != null) ...[

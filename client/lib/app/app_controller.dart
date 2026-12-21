@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:nouvella/core/config/server_config.dart';
 import 'package:nouvella/core/storage/secure_storage.dart';
@@ -53,6 +55,8 @@ class AppController extends ChangeNotifier {
   BackendAdapter? _backend;
   AuthService? _authService;
   RelaySyncService? _syncService;
+  StreamSubscription<String>? _realtimeSubscription;
+  bool _realtimeActive = false;
 
   ServerConfig? _serverConfig;
   bool _initialized = false;
@@ -71,6 +75,7 @@ class AppController extends ChangeNotifier {
   bool get isOfflinePreview => _offlinePreview;
   bool get isConnected =>
       !_offlinePreview && _backend != null && _authService?.session != null;
+  bool get isRealtimeActive => _realtimeActive;
   String? get statusMessage => _statusMessage;
   AuthSession? get session => _authService?.session;
   DeviceRegistration? get device => _authService?.device;
@@ -141,9 +146,33 @@ class AppController extends ChangeNotifier {
     }
     _selectedCircleId = _circles.isNotEmpty ? _circles.first.id : null;
     _inboxMessages = await syncService.loadValidLocalMessages();
+    await _resubscribeRealtime();
     _statusMessage = offline
         ? 'Offline-Vorschau aktiv (keine Serververbindung).'
         : 'Verbunden mit ${backend.serverConfig.normalizedUrl}';
+  }
+
+  Future<void> _resubscribeRealtime() async {
+    await _realtimeSubscription?.cancel();
+    _realtimeSubscription = null;
+    _realtimeActive = false;
+
+    final backend = _backend;
+    final circleId = _selectedCircleId;
+    if (backend == null || circleId == null) {
+      return;
+    }
+
+    _realtimeSubscription = backend.subscribeToCircleMessages(circleId).listen(
+      (_) {
+        unawaited(syncSelectedCircle());
+      },
+      onError: (_) {
+        _realtimeActive = false;
+        notifyListeners();
+      },
+    );
+    _realtimeActive = true;
   }
 
   /// Explicit opt-in offline preview mode (never auto-triggered by a fake URL).
@@ -187,6 +216,9 @@ class AppController extends ChangeNotifier {
   Future<void> disconnectServer() async {
     _setBusy(true);
     try {
+      await _realtimeSubscription?.cancel();
+      _realtimeSubscription = null;
+      _realtimeActive = false;
       await _backend?.dispose();
       _backend = null;
       _authService = null;
@@ -208,9 +240,13 @@ class AppController extends ChangeNotifier {
   }
 
   void selectCircle(String circleId) {
+    if (_selectedCircleId == circleId) return;
     _selectedCircleId = circleId;
+    unawaited(_resubscribeRealtime());
     notifyListeners();
   }
+
+  Future<bool> requestPinHomeWidget() => _homeWidgetBridge.requestPinWidget();
 
   Future<Circle> createCircle(String name) async {
     final backend = _backend;
@@ -222,6 +258,7 @@ class AppController extends ChangeNotifier {
       final created = await backend.createCircle(localName: name.trim());
       _circles = await backend.listCircles();
       _selectedCircleId = created.id;
+      await _resubscribeRealtime();
       return created;
     } finally {
       _setBusy(false);
@@ -259,6 +296,7 @@ class AppController extends ChangeNotifier {
       final joinedCircleId = await backend.joinCircleByInvite(rawCode);
       _circles = await backend.listCircles();
       _selectedCircleId = joinedCircleId;
+      await _resubscribeRealtime();
       return joinedCircleId;
     } finally {
       _setBusy(false);
@@ -318,6 +356,7 @@ class AppController extends ChangeNotifier {
 
   @override
   void dispose() {
+    unawaited(_realtimeSubscription?.cancel());
     _backend?.dispose();
     super.dispose();
   }

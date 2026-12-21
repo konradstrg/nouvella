@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -299,6 +300,37 @@ class SupabaseBackendAdapter implements BackendAdapter {
     return (rows as List<dynamic>)
         .map((row) => EncryptedEnvelope.fromMap(row as Map<String, dynamic>))
         .toList(growable: false);
+  }
+
+  @override
+  Stream<String> subscribeToCircleMessages(String circleId) {
+    final controller = StreamController<String>.broadcast();
+    final channel = _client.channel('circle-messages-$circleId');
+
+    channel
+        .onPostgresChanges(
+          event: PostgresChangeEvent.insert,
+          schema: 'public',
+          table: 'encrypted_messages',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'circle_id',
+            value: circleId,
+          ),
+          callback: (payload) {
+            final msgId = payload.newRecord['id'] as String? ?? '';
+            if (!controller.isClosed) {
+              controller.add(msgId);
+            }
+          },
+        )
+        .subscribe();
+
+    controller.onCancel = () {
+      _client.removeChannel(channel);
+    };
+
+    return controller.stream;
   }
 
   @override
