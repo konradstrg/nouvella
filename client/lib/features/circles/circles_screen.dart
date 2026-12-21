@@ -9,33 +9,15 @@ class CirclesScreen extends StatelessWidget {
   final AppController controller;
 
   Future<void> _showCreateCircleDialog(BuildContext context) async {
-    final nameController = TextEditingController();
     final createdName = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Neuen Kreis erstellen'),
-        content: TextField(
-          controller: nameController,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Lokaler Name (z. B. Familie, Partner:in, WG)',
-            helperText: 'Wird lokal gehalten – der Server sieht nur eine UUID.',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Abbrechen'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(nameController.text.trim()),
-            child: const Text('Erstellen'),
-          ),
-        ],
+      builder: (_) => const _TextInputDialog(
+        title: 'Neuen Kreis erstellen',
+        labelText: 'Lokaler Name (z. B. Familie, Partner:in, WG)',
+        helperText: 'Wird lokal gehalten – der Server sieht nur eine UUID.',
+        confirmLabel: 'Erstellen',
       ),
     );
-    nameController.dispose();
 
     if (createdName == null || createdName.isEmpty) return;
     try {
@@ -109,34 +91,16 @@ class CirclesScreen extends StatelessWidget {
   }
 
   Future<void> _showJoinByInviteDialog(BuildContext context) async {
-    final codeController = TextEditingController();
     final rawCode = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Kreis per Code beitreten'),
-        content: TextField(
-          controller: codeController,
-          autofocus: true,
-          textCapitalization: TextCapitalization.characters,
-          decoration: const InputDecoration(
-            labelText: 'Einladungscode',
-            hintText: 'ABCD-EFGH-JKLM',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Abbrechen'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(codeController.text.trim()),
-            child: const Text('Beitreten'),
-          ),
-        ],
+      builder: (_) => const _TextInputDialog(
+        title: 'Kreis per Code beitreten',
+        labelText: 'Einladungscode',
+        hintText: 'ABCD-EFGH-JKLM',
+        confirmLabel: 'Beitreten',
+        textCapitalization: TextCapitalization.characters,
       ),
     );
-    codeController.dispose();
 
     if (rawCode == null || rawCode.isEmpty) return;
     try {
@@ -236,6 +200,72 @@ class CirclesScreen extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Self-contained dialog owning its [TextEditingController] lifecycle so the
+/// controller is only disposed after the dialog route exit animation completes.
+class _TextInputDialog extends StatefulWidget {
+  const _TextInputDialog({
+    required this.title,
+    required this.labelText,
+    required this.confirmLabel,
+    this.hintText,
+    this.helperText,
+    this.textCapitalization = TextCapitalization.sentences,
+  });
+
+  final String title;
+  final String labelText;
+  final String confirmLabel;
+  final String? hintText;
+  final String? helperText;
+  final TextCapitalization textCapitalization;
+
+  @override
+  State<_TextInputDialog> createState() => _TextInputDialogState();
+}
+
+class _TextInputDialogState extends State<_TextInputDialog> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    Navigator.of(context).pop(_controller.text.trim());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        textCapitalization: widget.textCapitalization,
+        onSubmitted: (_) => _submit(),
+        decoration: InputDecoration(
+          labelText: widget.labelText,
+          hintText: widget.hintText,
+          helperText: widget.helperText,
+          border: const OutlineInputBorder(),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Abbrechen'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: Text(widget.confirmLabel),
         ),
       ],
     );

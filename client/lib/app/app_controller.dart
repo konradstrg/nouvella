@@ -140,9 +140,11 @@ class AppController extends ChangeNotifier {
 
     await authService.initializeDevice();
     _circles = await backend.listCircles();
-    if (_circles.isEmpty && offline) {
-      final localCircle = await backend.createCircle(localName: 'Offline-Kreis');
-      _circles = <Circle>[localCircle];
+    if (_circles.isEmpty) {
+      final defaultCircle = await backend.createCircle(
+        localName: offline ? 'Offline-Kreis' : 'Mein Kreis',
+      );
+      _circles = <Circle>[defaultCircle];
     }
     _selectedCircleId = _circles.isNotEmpty ? _circles.first.id : null;
     _inboxMessages = await syncService.loadValidLocalMessages();

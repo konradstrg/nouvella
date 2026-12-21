@@ -69,6 +69,20 @@ void main() {
     expect(find.text('Offline-Vorschau'), findsNothing);
     expect(find.text('Zeichnen'), findsOneWidget);
     expect(find.text('Kreise'), findsOneWidget);
+    expect(controller.selectedCircle, isNotNull);
+
+    // Regression test: creating a new circle via dialog must not crash on
+    // TextEditingController disposal during the dialog pop animation.
+    await tester.tap(find.text('Kreise'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Neu'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Familie');
+    await tester.tap(find.text('Erstellen'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Familie'), findsOneWidget);
+    expect(controller.selectedCircle?.localName, equals('Familie'));
 
     controller.dispose();
   });
