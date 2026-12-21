@@ -1,30 +1,30 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
-
-import 'package:nouvella/main.dart';
+import 'package:nouvella/app/app.dart';
+import 'package:nouvella/app/app_controller.dart';
+import 'package:nouvella/core/config/server_config.dart';
+import 'package:nouvella/core/storage/secure_storage.dart';
+import 'package:nouvella/features/widgets_sync/home_widget_bridge.dart';
+import 'package:nouvella/features/widgets_sync/in_memory_backend_adapter.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  testWidgets('WidgetSketchApp boots into local demo mode with all tabs',
+      (WidgetTester tester) async {
+    final controller = AppController(
+      configStore: InMemoryServerConfigStore(),
+      secureStorage: InMemorySecureStorage(),
+      homeWidgetBridge: NoopHomeWidgetBridge(),
+      backendFactory: (config) => InMemoryBackendAdapter(serverConfig: config),
+    );
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    await tester.pumpWidget(WidgetSketchApp(controller: controller));
+    await tester.pumpAndSettle();
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+    expect(find.text('WidgetSketch'), findsOneWidget);
+    expect(find.text('Zeichnen'), findsOneWidget);
+    expect(find.text('Kreise'), findsOneWidget);
+    expect(find.text('Widget'), findsOneWidget);
+    expect(find.text('Server'), findsOneWidget);
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    controller.dispose();
   });
 }
