@@ -1,0 +1,96 @@
+// ============================================================================
+// WidgetSketch (Nouvella) - iOS WidgetKit Extension Scaffold (EXAMPLE)
+// ============================================================================
+// IMPORTANT:
+// Do NOT compile this file directly inside the main `Runner` target.
+// Follow `WIDGETKIT_GUIDE.md` in this directory to create a dedicated
+// "Widget Extension" target in Xcode (e.g. `WidgetSketchWidget`), enable the
+// shared App Group `group.de.konradstrg.nouvella.widgetsketch` on BOTH `Runner`
+// and `WidgetSketchWidget`, and paste/move this code into the extension target.
+//
+// MEMORY LIMIT WARNING:
+// iOS WidgetKit extensions enforce a strict ~30 MB RAM limit. Downscale images
+// on the Flutter side (e.g. <= 512x512 PNG) before storing in the App Group
+// container and avoid decoding large images inside TimelineProvider.
+// ============================================================================
+
+import SwiftUI
+import WidgetKit
+
+private let appGroupId = "group.de.konradstrg.nouvella.widgetsketch"
+private let keyCaption = "ws_latest_caption"
+private let keyImagePath = "ws_latest_image_path"
+private let keyUpdatedAt = "ws_latest_updated_at"
+
+struct SketchEntry: TimelineEntry {
+    let date: Date
+    let caption: String
+    let imagePath: String?
+}
+
+struct SketchTimelineProvider: TimelineProvider {
+    func placeholder(in context: Context) -> SketchEntry {
+        SketchEntry(date: Date(), caption: "Verschlüsselte Skizze", imagePath: nil)
+    }
+
+    func getSnapshot(in context: Context, completion: @escaping (SketchEntry) -> Void) {
+        completion(loadEntryFromAppGroup())
+    }
+
+    func getTimeline(in context: Context, completion: @escaping (Timeline<SketchEntry>) -> Void) {
+        let entry = loadEntryFromAppGroup()
+        // Flutter triggers WidgetCenter.shared.reloadTimelines(ofKind:) via `home_widget`
+        // after decrypting a new envelope. Keep fallback policy conservative.
+        let timeline = Timeline(entries: [entry], policy: .never)
+        completion(timeline)
+    }
+
+    private func loadEntryFromAppGroup() -> SketchEntry {
+        let defaults = UserDefaults(suiteName: appGroupId)
+        let caption = defaults?.string(forKey: keyCaption) ?? "Noch keine Skizze"
+        let imagePath = defaults?.string(forKey: keyImagePath)
+        return SketchEntry(date: Date(), caption: caption, imagePath: imagePath)
+    }
+}
+
+struct WidgetSketchEntryView: View {
+    var entry: SketchTimelineProvider.Entry
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            if let path = entry.imagePath,
+               let uiImage = UIImage(contentsOfFile: path) {
+                Image(uiImage: uiImage)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Color(red: 1.0, green: 0.984, blue: 0.949)
+            }
+
+            if !entry.caption.isEmpty {
+                Text(entry.caption)
+                    .font(.caption)
+                    .lineLimit(2)
+                    .padding(6)
+                    .background(.ultraThinMaterial)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .padding(8)
+            }
+        }
+        .containerBackground(.fill.tertiary, for: .widget)
+    }
+}
+
+@main
+struct WidgetSketchHomeWidget: Widget {
+    let kind: String = "WidgetSketchHomeWidget"
+
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: kind, provider: SketchTimelineProvider()) { entry in
+            WidgetSketchEntryView(entry: entry)
+        }
+        .configurationDisplayName("WidgetSketch")
+        .description("Zeigt die neueste lokal entschlüsselte Skizze deines Kreises.")
+        .supportedFamilies([.systemSmall, .systemMedium])
+    }
+}
