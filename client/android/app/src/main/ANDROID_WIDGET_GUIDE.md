@@ -5,7 +5,7 @@ Das Android-Home-Screen-Widget ist vollständig verdrahtet und benötigt **keine
 - **Provider:** `kotlin/de/konradstrg/nouvella/widget/SketchWidgetReceiver.kt`
 - **Layout & Drawables:** `res/layout/sketch_widget_layout.xml`, `res/drawable/widget_background.xml`, `res/drawable/widget_caption_bg.xml`, `res/drawable/ic_widget_refresh.xml`
 - **Widget-Metadaten:** `res/xml/sketch_widget_info.xml` (`2×2` Standardgröße, skalierbar, periodisches OS-Update alle 30 min)
-- **Manifest:** `AndroidManifest.xml` registriert `SketchWidgetReceiver`, `HomeWidgetBackgroundReceiver` und `HomeWidgetBackgroundService`.
+- **Manifest:** `AndroidManifest.xml` registriert `SketchWidgetReceiver` und `HomeWidgetBackgroundReceiver` (Hintergrund-Sync läuft über WorkManager via `home_widget` ≥ 0.11).
 
 ## Funktionsweise
 

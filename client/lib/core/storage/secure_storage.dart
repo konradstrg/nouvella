@@ -14,12 +14,12 @@ abstract class SecureStorage {
 /// AUDIT NOTICE:
 /// Verify iOS `KeychainAccessibility` (e.g. `first_unlock_this_device` so
 /// background widget updates can decrypt without exporting keys to iCloud Backup)
-/// and Android EncryptedSharedPreferences/Keystore configuration during security review.
+/// and Android Keystore AES-GCM / RSA-OAEP defaults during security review.
 class FlutterSecureStorageAdapter implements SecureStorage {
   FlutterSecureStorageAdapter({FlutterSecureStorage? storage})
       : _storage = storage ??
             const FlutterSecureStorage(
-              aOptions: AndroidOptions(encryptedSharedPreferences: true),
+              aOptions: AndroidOptions(),
               iOptions: IOSOptions(
                 accessibility: KeychainAccessibility.first_unlock_this_device,
               ),
