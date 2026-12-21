@@ -1,0 +1,277 @@
+import 'dart:typed_data';
+
+import 'package:http/http.dart' as http;
+import 'package:nouvella/core/config/server_config.dart';
+import 'package:nouvella/features/auth/auth_models.dart';
+import 'package:nouvella/features/circles/circle_models.dart';
+import 'package:nouvella/features/e2ee/encrypted_envelope.dart';
+import 'package:nouvella/features/e2ee/key_manager.dart';
+import 'package:nouvella/features/widgets_sync/backend_adapter.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// Concrete [BackendAdapter] talking to a Supabase instance (public or self-hosted).
+///
+/// Creates an isolated [SupabaseClient] bound to [serverConfig] so users can
+/// switch between default and self-hosted instances at runtime without restarting.
+class SupabaseBackendAdapter implements BackendAdapter {
+  SupabaseBackendAdapter({
+    required ServerConfig serverConfig,
+    http.Client? httpClient,
+  })  : _serverConfig = serverConfig,
+        _httpClient = httpClient ?? http.Client(),
+        _client = SupabaseClient(
+          serverConfig.normalizedUrl,
+          serverConfig.anonKey,
+        );
+
+  static const String _encryptedBucket = 'encrypted-blobs';
+
+  final ServerConfig _serverConfig;
+  final http.Client _httpClient;
+  final SupabaseClient _client;
+  final Map<String, String> _localCircleNames = <String, String>{};
+
+  @override
+  ServerConfig get serverConfig => _serverConfig;
+
+  @override
+  Future<BackendHealthResult> testConnection(ServerConfig config) async {
+    final validationError = ServerConfig.validate(
+      serverUrl: config.serverUrl,
+      anonKey: config.anonKey,
+    );
+    if (validationError != null) {
+      return BackendHealthResult(reachable: false, message: validationError);
+    }
+
+    final sw = Stopwatch()..start();
+    try {
+      final uri = Uri.parse('${config.normalizedUrl}/auth/v1/health');
+      final response = await _httpClient
+          .get(
+            uri,
+            headers: <String, String>{
+              'apikey': config.anonKey,
+              'Accept': 'application/json',
+            },
+          )
+          .timeout(const Duration(seconds: 6));
+      sw.stop();
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return BackendHealthResult(
+          reachable: true,
+          message: 'Verbindung erfolgreich (HTTP ${response.statusCode}).',
+          latencyMs: sw.elapsedMilliseconds,
+        );
+      }
+      return BackendHealthResult(
+        reachable: false,
+        message: 'Instanz antwortete mit HTTP ${response.statusCode}.',
+        latencyMs: sw.elapsedMilliseconds,
+      );
+    } catch (e) {
+      sw.stop();
+      return BackendHealthResult(
+        reachable: false,
+        message: 'Instanz nicht erreichbar: $e',
+        latencyMs: sw.elapsedMilliseconds,
+      );
+    }
+  }
+
+  @override
+  Future<AuthSession> signInAnonymously({String? pseudonym}) async {
+    final existing = _client.auth.currentUser;
+    if (existing != null) {
+      return AuthSession(
+        userId: existing.id,
+        isAnonymous: existing.isAnonymous,
+        pseudonym: pseudonym,
+      );
+    }
+
+    final response = await _client.auth.signInAnonymously();
+    final user = response.user;
+    if (user == null) {
+      throw StateError('Anonyme Supabase-Anmeldung lieferte keinen Benutzer.');
+    }
+
+    return AuthSession(
+      userId: user.id,
+      isAnonymous: true,
+      pseudonym: pseudonym,
+    );
+  }
+
+  @override
+  Future<void> registerDevice(DeviceRegistration registration) async {
+    await _client.from('devices').upsert(registration.toInsertMap());
+  }
+
+  @override
+  Future<void> publishKeyBundle(PublicKeyBundle bundle) async {
+    await _client.from('key_bundles').upsert(bundle.toMap());
+  }
+
+  @override
+  Future<List<PublicKeyBundle>> fetchCircleKeyBundles(String circleId) async {
+    final memberRows = await _client
+        .from('circle_members')
+        .select('user_id')
+        .eq('circle_id', circleId);
+
+    final userIds = (memberRows as List<dynamic>)
+        .map((row) => (row as Map<String, dynamic>)['user_id'] as String)
+        .toList(growable: false);
+
+    if (userIds.isEmpty) return const <PublicKeyBundle>[];
+
+    final bundleRows = await _client
+        .from('key_bundles')
+        .select()
+        .inFilter('user_id', userIds);
+
+    return (bundleRows as List<dynamic>)
+        .map((row) => PublicKeyBundle.fromMap(row as Map<String, dynamic>))
+        .toList(growable: false);
+  }
+
+  @override
+  Future<Circle> createCircle({required String localName}) async {
+    final user = _client.auth.currentUser;
+    if (user == null) {
+      throw StateError('Nicht angemeldet: Zuerst signInAnonymously ausführen.');
+    }
+
+    final inserted = await _client
+        .from('circles')
+        .insert(<String, dynamic>{'created_by': user.id})
+        .select()
+        .single();
+
+    final circleId = inserted['id'] as String;
+    final createdAt = DateTime.parse(inserted['created_at'] as String).toUtc();
+    _localCircleNames[circleId] = localName;
+
+    return Circle(
+      id: circleId,
+      createdBy: user.id,
+      createdAt: createdAt,
+      localName: localName,
+      members: <CircleMember>[
+        CircleMember(
+          circleId: circleId,
+          userId: user.id,
+          role: CircleRole.owner,
+          joinedAt: createdAt,
+          localNickname: 'Ich',
+        ),
+      ],
+    );
+  }
+
+  @override
+  Future<List<Circle>> listCircles() async {
+    final rows = await _client
+        .from('circles')
+        .select('id, created_by, created_at, circle_members(circle_id, user_id, role, joined_at)')
+        .order('created_at', ascending: false);
+
+    return (rows as List<dynamic>).map((raw) {
+      final map = raw as Map<String, dynamic>;
+      final id = map['id'] as String;
+      final memberList = (map['circle_members'] as List<dynamic>? ?? const <dynamic>[])
+          .map((m) {
+            final mm = m as Map<String, dynamic>;
+            return CircleMember(
+              circleId: mm['circle_id'] as String,
+              userId: mm['user_id'] as String,
+              role: CircleRole.fromWire(mm['role'] as String),
+              joinedAt: DateTime.parse(mm['joined_at'] as String).toUtc(),
+            );
+          })
+          .toList(growable: false);
+
+      return Circle(
+        id: id,
+        createdBy: map['created_by'] as String,
+        createdAt: DateTime.parse(map['created_at'] as String).toUtc(),
+        localName: _localCircleNames[id] ?? 'Kreis ${id.substring(0, 6)}',
+        members: memberList,
+      );
+    }).toList(growable: false);
+  }
+
+  @override
+  Future<void> sendEncryptedEnvelope(EncryptedEnvelope envelope) async {
+    await _client.from('encrypted_messages').insert(envelope.toMap());
+  }
+
+  @override
+  Future<List<EncryptedEnvelope>> fetchEncryptedEnvelopes({
+    required String circleId,
+    DateTime? since,
+    int limit = 20,
+  }) async {
+    var query = _client
+        .from('encrypted_messages')
+        .select()
+        .eq('circle_id', circleId)
+        .gt('expires_at', DateTime.now().toUtc().toIso8601String());
+
+    if (since != null) {
+      query = query.gt('created_at', since.toUtc().toIso8601String());
+    }
+
+    final rows = await query.order('created_at', ascending: false).limit(limit);
+    return (rows as List<dynamic>)
+        .map((row) => EncryptedEnvelope.fromMap(row as Map<String, dynamic>))
+        .toList(growable: false);
+  }
+
+  @override
+  Future<String> uploadEncryptedBlob({
+    required String circleId,
+    required String messageId,
+    required Uint8List encryptedBytes,
+  }) async {
+    final path = '$circleId/$messageId.bin';
+    await _client.storage.from(_encryptedBucket).uploadBinary(
+          path,
+          encryptedBytes,
+          fileOptions: const FileOptions(
+            contentType: 'application/octet-stream',
+            upsert: true,
+          ),
+        );
+    return path;
+  }
+
+  @override
+  Future<Uint8List> downloadEncryptedBlob(String storagePath) async {
+    return _client.storage.from(_encryptedBucket).download(storagePath);
+  }
+
+  @override
+  Future<void> triggerPushNotify({
+    required String circleId,
+    required String messageId,
+    required String senderDeviceId,
+  }) async {
+    await _client.functions.invoke(
+      'push-notify',
+      body: <String, dynamic>{
+        'circle_id': circleId,
+        'message_id': messageId,
+        'sender_device_id': senderDeviceId,
+      },
+    );
+  }
+
+  @override
+  Future<void> dispose() async {
+    await _client.dispose();
+    _httpClient.close();
+  }
+}
