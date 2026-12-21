@@ -1,0 +1,105 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:nouvella/app/app_controller.dart';
+import 'package:nouvella/features/canvas/canvas_screen.dart';
+import 'package:nouvella/features/circles/circles_screen.dart';
+import 'package:nouvella/features/settings/server_settings_screen.dart';
+import 'package:nouvella/features/widgets_sync/sync_inbox_screen.dart';
+
+class WidgetSketchApp extends StatefulWidget {
+  const WidgetSketchApp({super.key, this.controller});
+
+  final AppController? controller;
+
+  @override
+  State<WidgetSketchApp> createState() => _WidgetSketchAppState();
+}
+
+class _WidgetSketchAppState extends State<WidgetSketchApp> {
+  late final AppController _controller;
+  late final bool _ownsController;
+  int _currentIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _ownsController = widget.controller == null;
+    _controller = widget.controller ?? AppController();
+    _controller.addListener(_onControllerChanged);
+    if (!_controller.isInitialized) {
+      _controller.initialize();
+    }
+  }
+
+  void _onControllerChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_onControllerChanged);
+    if (_ownsController) {
+      _controller.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'WidgetSketch',
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF0F766E)),
+        useMaterial3: true,
+      ),
+      home: Scaffold(
+        appBar: AppBar(
+          title: const Text('WidgetSketch'),
+          actions: [
+            if (_controller.isLocalDemoMode)
+              const Padding(
+                padding: EdgeInsets.only(right: 12),
+                child: Chip(label: Text('Demo-Modus')),
+              ),
+          ],
+        ),
+        body: !_controller.isInitialized
+            ? const Center(child: CircularProgressIndicator())
+            : IndexedStack(
+                index: _currentIndex,
+                children: [
+                  CanvasScreen(controller: _controller),
+                  CirclesScreen(controller: _controller),
+                  SyncInboxScreen(controller: _controller),
+                  ServerSettingsScreen(controller: _controller),
+                ],
+              ),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: _currentIndex,
+          onDestinationSelected: (index) => setState(() => _currentIndex = index),
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.brush_outlined),
+              selectedIcon: Icon(Icons.brush),
+              label: 'Zeichnen',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.groups_outlined),
+              selectedIcon: Icon(Icons.groups),
+              label: 'Kreise',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.widgets_outlined),
+              selectedIcon: Icon(Icons.widgets),
+              label: 'Widget',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.settings_outlined),
+              selectedIcon: Icon(Icons.settings),
+              label: 'Server',
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
