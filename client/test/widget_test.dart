@@ -131,7 +131,10 @@ void main() {
 
     final activeTheme = Theme.of(tester.element(find.byType(Scaffold)));
     expect(activeTheme.brightness, equals(Brightness.dark));
-    expect(activeTheme.textTheme.bodyMedium?.fontFamily, equals('DMSerifDisplay'));
+    expect(activeTheme.textTheme.titleLarge?.fontFamily, equals('DMSerifDisplay'));
+    expect(activeTheme.textTheme.titleMedium?.fontFamily, equals('DMSerifDisplay'));
+    expect(activeTheme.textTheme.headlineSmall?.fontFamily, equals('DMSerifDisplay'));
+    expect(activeTheme.textTheme.bodyMedium?.fontFamily, isNot(equals('DMSerifDisplay')));
 
     controller.dispose();
   });

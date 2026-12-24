@@ -77,14 +77,36 @@ class _NouvellaAppState extends State<NouvellaApp>
     super.dispose();
   }
 
+  static const String _displayFontFamily = 'DMSerifDisplay';
+
   static ThemeData _buildTheme(Brightness brightness) {
-    return ThemeData(
+    final base = ThemeData(
       colorScheme: ColorScheme.fromSeed(
         seedColor: const Color(0xFFD97706),
         brightness: brightness,
       ),
-      fontFamily: 'DMSerifDisplay',
       useMaterial3: true,
+    );
+
+    TextStyle? withDisplayFont(TextStyle? style) => style?.copyWith(
+          fontFamily: _displayFontFamily,
+          fontWeight: FontWeight.w400,
+        );
+
+    final textTheme = base.textTheme;
+    return base.copyWith(
+      textTheme: textTheme.copyWith(
+        displayLarge: withDisplayFont(textTheme.displayLarge),
+        displayMedium: withDisplayFont(textTheme.displayMedium),
+        displaySmall: withDisplayFont(textTheme.displaySmall),
+        headlineLarge: withDisplayFont(textTheme.headlineLarge),
+        headlineMedium: withDisplayFont(textTheme.headlineMedium),
+        headlineSmall: withDisplayFont(textTheme.headlineSmall),
+        titleLarge: withDisplayFont(textTheme.titleLarge),
+        titleMedium: withDisplayFont(
+          textTheme.titleMedium?.copyWith(fontSize: 18),
+        ),
+      ),
     );
   }
 
