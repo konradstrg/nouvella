@@ -48,7 +48,9 @@ class SupabaseBackendAdapter implements BackendAdapter {
   final http.Client _httpClient;
   final SupabaseClient _client;
   StreamSubscription<AuthState>? _authSubscription;
-  final Map<String, String> _localCircleNames = <String, String>{};
+  final Set<RealtimeChannel> _activeChannels = <RealtimeChannel>{};
+  final Set<StreamController<String>> _activeStreamControllers =
+      <StreamController<String>>{};
 
   String get _sessionStorageKey {
     final encodedUrl = base64UrlEncode(utf8.encode(_serverConfig.normalizedUrl));
@@ -242,7 +244,6 @@ class SupabaseBackendAdapter implements BackendAdapter {
 
     final circleId = inserted['id'] as String;
     final createdAt = DateTime.parse(inserted['created_at'] as String).toUtc();
-    _localCircleNames[circleId] = localName;
 
     return Circle(
       id: circleId,
@@ -283,11 +284,12 @@ class SupabaseBackendAdapter implements BackendAdapter {
           })
           .toList(growable: false);
 
+      final shortId = id.length > 6 ? id.substring(0, 6) : id;
       return Circle(
         id: id,
         createdBy: map['created_by'] as String,
         createdAt: DateTime.parse(map['created_at'] as String).toUtc(),
-        localName: _localCircleNames[id] ?? 'Kreis ${id.substring(0, 6)}',
+        localName: 'Kreis $shortId',
         members: memberList,
       );
     }).toList(growable: false);
@@ -369,6 +371,9 @@ class SupabaseBackendAdapter implements BackendAdapter {
     final controller = StreamController<String>.broadcast();
     final channel = _client.channel('circle-messages-$circleId');
 
+    _activeChannels.add(channel);
+    _activeStreamControllers.add(controller);
+
     channel
         .onPostgresChanges(
           event: PostgresChangeEvent.insert,
@@ -389,7 +394,12 @@ class SupabaseBackendAdapter implements BackendAdapter {
         .subscribe();
 
     controller.onCancel = () {
-      _client.removeChannel(channel);
+      _activeChannels.remove(channel);
+      _activeStreamControllers.remove(controller);
+      unawaited(_client.removeChannel(channel));
+      if (!controller.isClosed) {
+        unawaited(controller.close());
+      }
     };
 
     return controller.stream;
@@ -437,6 +447,18 @@ class SupabaseBackendAdapter implements BackendAdapter {
   @override
   Future<void> dispose() async {
     await _authSubscription?.cancel();
+    final channels = List<RealtimeChannel>.of(_activeChannels);
+    _activeChannels.clear();
+    for (final channel in channels) {
+      await _client.removeChannel(channel);
+    }
+    final controllers = List<StreamController<String>>.of(_activeStreamControllers);
+    _activeStreamControllers.clear();
+    for (final controller in controllers) {
+      if (!controller.isClosed) {
+        await controller.close();
+      }
+    }
     await _client.dispose();
     _httpClient.close();
   }
