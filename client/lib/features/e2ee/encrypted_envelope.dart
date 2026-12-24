@@ -16,7 +16,8 @@ enum SketchPayloadType {
   static SketchPayloadType fromWire(String value) {
     return SketchPayloadType.values.firstWhere(
       (e) => e.wireValue == value,
-      orElse: () => throw EnvelopeFormatException('Unbekannter Payload-Typ: $value'),
+      orElse: () =>
+          throw EnvelopeFormatException('Unbekannter Payload-Typ: $value'),
     );
   }
 }
@@ -49,7 +50,9 @@ class EncryptedBlobReference {
     final nonce = json['n'] as String?;
     final mac = json['m'] as String?;
     if (path == null || key == null || nonce == null || mac == null) {
-      throw const EnvelopeFormatException('Unvollständige Blob-Referenz im Payload.');
+      throw const EnvelopeFormatException(
+        'Unvollständige Blob-Referenz im Payload.',
+      );
     }
     return EncryptedBlobReference(
       storagePath: path,
@@ -60,8 +63,9 @@ class EncryptedBlobReference {
   }
 }
 
-/// Plaintext payload structure that ONLY exists locally on sender and recipient devices.
-/// It is serialized to UTF-8 JSON before encryption and NEVER sent in plaintext.
+/// Plaintext payload structure that ONLY exists locally on sender and recipient
+/// devices. It is serialized to UTF-8 JSON before encryption and NEVER sent in
+/// plaintext.
 class DecryptedPayload {
   const DecryptedPayload({
     required this.type,
@@ -98,12 +102,16 @@ class DecryptedPayload {
     try {
       final decoded = jsonDecode(utf8.decode(bytes));
       if (decoded is! Map<String, dynamic>) {
-        throw const EnvelopeFormatException('Entschlüsseltes Payload ist kein JSON-Objekt.');
+        throw const EnvelopeFormatException(
+          'Entschlüsseltes Payload ist kein JSON-Objekt.',
+        );
       }
       final rawType = decoded['type'] as String?;
       final rawCreated = decoded['created_at'] as String?;
       if (rawType == null || rawCreated == null) {
-        throw const EnvelopeFormatException('Pflichtfelder type/created_at fehlen im Payload.');
+        throw const EnvelopeFormatException(
+          'Pflichtfelder type/created_at fehlen im Payload.',
+        );
       }
       final rawBlobRef = decoded['blob_ref'];
       return DecryptedPayload(
@@ -125,16 +133,14 @@ class DecryptedPayload {
   }
 }
 
-/// Wire representation of an E2EE-encrypted message stored in `encrypted_messages`.
+/// Wire representation of a circle-key E2EE message stored in `encrypted_messages`.
 ///
-/// Envelope Version 2 (sender-authenticated AEAD):
+/// Envelope Version 3 (shared circle AES-256-GCM key):
+/// - One single envelope per message (`recipient_device_id = null`).
 /// - `ciphertext` contains Base64-encoded JSON carrying:
-///   - `epk`: sender's ephemeral X25519 public key (Base64, 32 B)
 ///   - `ct`: AES-256-GCM ciphertext bytes (Base64)
 ///   - `mac`: AES-256-GCM authentication tag (Base64, 16 B)
-///   - `sik`: sender's Ed25519 identity public key (Base64, 32 B)
-///   - `sig`: Ed25519 signature over the full envelope transcript (Base64, 64 B)
-/// - `nonce` is the Base64-encoded 12-byte AES-GCM nonce.
+/// - `nonce` is the Base64-encoded 12-byte random AES-GCM nonce.
 class EncryptedEnvelope {
   const EncryptedEnvelope({
     required this.id,
@@ -149,8 +155,8 @@ class EncryptedEnvelope {
     required this.createdAt,
   });
 
-  static const int legacyVersion = 1;
-  static const int currentVersion = 2;
+  /// Shared circle AES-256-GCM envelope format.
+  static const int currentVersion = 3;
 
   final String id;
   final String circleId;
@@ -211,9 +217,9 @@ class EncryptedEnvelope {
         );
       }
 
-      if (version != legacyVersion && version != currentVersion) {
+      if (version != currentVersion) {
         throw EnvelopeFormatException(
-          'Nicht unterstützte envelope_version: $version (erwartet: $legacyVersion oder $currentVersion).',
+          'Nicht unterstützte envelope_version: $version (erwartet: $currentVersion).',
         );
       }
 
