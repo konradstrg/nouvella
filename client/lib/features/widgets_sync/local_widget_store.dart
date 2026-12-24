@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -52,7 +53,9 @@ class StoredWidgetMessage {
 
 /// Device-local cache of decrypted widget messages with TTL pruning.
 abstract class LocalWidgetStore {
+  Future<bool> contains(String messageId);
   Future<void> save(StoredWidgetMessage message);
+  Future<void> saveAll(Iterable<StoredWidgetMessage> messages);
   Future<List<StoredWidgetMessage>> listValid({DateTime? now});
   Future<int> pruneExpired({DateTime? now});
   Future<void> clear();
@@ -64,8 +67,19 @@ class InMemoryLocalWidgetStore implements LocalWidgetStore {
       <String, StoredWidgetMessage>{};
 
   @override
+  Future<bool> contains(String messageId) async =>
+      _messages.containsKey(messageId);
+
+  @override
   Future<void> save(StoredWidgetMessage message) async {
     _messages[message.messageId] = message;
+  }
+
+  @override
+  Future<void> saveAll(Iterable<StoredWidgetMessage> messages) async {
+    for (final message in messages) {
+      _messages[message.messageId] = message;
+    }
   }
 
   @override
@@ -101,6 +115,9 @@ class InMemoryLocalWidgetStore implements LocalWidgetStore {
 /// app's private application support directory so sketches survive app restarts
 /// and expired entries are automatically pruned.
 ///
+/// All mutating operations are serialized through an internal async lock so
+/// concurrent realtime syncs cannot race on the temporary flush file.
+///
 /// NOTE(audit): Consider wrapping the persisted JSON file with an additional
 /// Keychain/Keystore-backed symmetric file key on platforms without full-disk
 /// per-app encryption guarantees.
@@ -114,8 +131,22 @@ class FileLocalWidgetStore implements LocalWidgetStore {
   final String fileName;
 
   bool _loaded = false;
+  Future<void>? _loadFuture;
+  Future<void> _opQueue = Future<void>.value();
   final Map<String, StoredWidgetMessage> _cache =
       <String, StoredWidgetMessage>{};
+
+  Future<T> _serialized<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _opQueue = _opQueue.then((_) async {
+      try {
+        completer.complete(await action());
+      } catch (e, st) {
+        completer.completeError(e, st);
+      }
+    });
+    return completer.future;
+  }
 
   Future<File> _resolveFile() async {
     final dir = await _directoryProvider();
@@ -125,19 +156,32 @@ class FileLocalWidgetStore implements LocalWidgetStore {
     return File('${dir.path}/$fileName');
   }
 
-  Future<void> _ensureLoaded() async {
-    if (_loaded || kIsWeb) {
+  Future<void> _ensureLoaded() {
+    if (_loaded) return Future<void>.value();
+    return _loadFuture ??= _loadFromDisk();
+  }
+
+  Future<void> _loadFromDisk() async {
+    if (kIsWeb) {
       _loaded = true;
       return;
     }
-    _loaded = true;
     try {
       final file = await _resolveFile();
-      if (!await file.exists()) return;
+      if (!await file.exists()) {
+        _loaded = true;
+        return;
+      }
       final raw = await file.readAsString();
-      if (raw.trim().isEmpty) return;
+      if (raw.trim().isEmpty) {
+        _loaded = true;
+        return;
+      }
       final decoded = jsonDecode(raw);
-      if (decoded is! List<dynamic>) return;
+      if (decoded is! List<dynamic>) {
+        _loaded = true;
+        return;
+      }
       for (final item in decoded) {
         if (item is Map<String, dynamic>) {
           try {
@@ -150,6 +194,8 @@ class FileLocalWidgetStore implements LocalWidgetStore {
       }
     } catch (_) {
       // Corrupt or unreadable cache starts clean rather than crashing startup.
+    } finally {
+      _loaded = true;
     }
   }
 
@@ -165,10 +211,31 @@ class FileLocalWidgetStore implements LocalWidgetStore {
   }
 
   @override
-  Future<void> save(StoredWidgetMessage message) async {
+  Future<bool> contains(String messageId) async {
     await _ensureLoaded();
-    _cache[message.messageId] = message;
-    await _flush();
+    return _cache.containsKey(messageId);
+  }
+
+  @override
+  Future<void> save(StoredWidgetMessage message) {
+    return _serialized(() async {
+      await _ensureLoaded();
+      _cache[message.messageId] = message;
+      await _flush();
+    });
+  }
+
+  @override
+  Future<void> saveAll(Iterable<StoredWidgetMessage> messages) {
+    final batch = messages.toList(growable: false);
+    if (batch.isEmpty) return Future<void>.value();
+    return _serialized(() async {
+      await _ensureLoaded();
+      for (final message in batch) {
+        _cache[message.messageId] = message;
+      }
+      await _flush();
+    });
   }
 
   @override
@@ -183,31 +250,36 @@ class FileLocalWidgetStore implements LocalWidgetStore {
   }
 
   @override
-  Future<int> pruneExpired({DateTime? now}) async {
-    await _ensureLoaded();
-    final reference = (now ?? DateTime.now()).toUtc();
-    final expiredKeys = _cache.entries
-        .where((entry) => entry.value.isExpiredAt(reference))
-        .map((entry) => entry.key)
-        .toList(growable: false);
-    if (expiredKeys.isEmpty) return 0;
-    for (final key in expiredKeys) {
-      _cache.remove(key);
-    }
-    await _flush();
-    return expiredKeys.length;
+  Future<int> pruneExpired({DateTime? now}) {
+    return _serialized(() async {
+      await _ensureLoaded();
+      final reference = (now ?? DateTime.now()).toUtc();
+      final expiredKeys = _cache.entries
+          .where((entry) => entry.value.isExpiredAt(reference))
+          .map((entry) => entry.key)
+          .toList(growable: false);
+      if (expiredKeys.isEmpty) return 0;
+      for (final key in expiredKeys) {
+        _cache.remove(key);
+      }
+      await _flush();
+      return expiredKeys.length;
+    });
   }
 
   @override
-  Future<void> clear() async {
-    _cache.clear();
-    _loaded = true;
-    if (kIsWeb) return;
-    try {
-      final file = await _resolveFile();
-      if (await file.exists()) {
-        await file.delete();
-      }
-    } catch (_) {}
+  Future<void> clear() {
+    return _serialized(() async {
+      _cache.clear();
+      _loaded = true;
+      _loadFuture = null;
+      if (kIsWeb) return;
+      try {
+        final file = await _resolveFile();
+        if (await file.exists()) {
+          await file.delete();
+        }
+      } catch (_) {}
+    });
   }
 }
