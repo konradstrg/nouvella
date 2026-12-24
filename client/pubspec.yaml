@@ -22,9 +22,7 @@ dependencies:
   shared_preferences: ^2.3.2
   path_provider: ^2.1.4
 
-  # E2EE primitives (X25519 + HKDF-SHA256 + AES-256-GCM)
-  # AUDIT NOTICE: Evaluate upgrading to flutter_rust_bridge / libsodium
-  # before production release.
+  # E2EE primitives (AES-256-GCM + SHA-256)
   cryptography: ^2.7.0
 
   # Native home-screen widget bridge (iOS WidgetKit / Android Glance & AppWidget)
@@ -41,6 +39,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/fonts/OFL.txt
   fonts:
     - family: DMSerifDisplay
       fonts:
