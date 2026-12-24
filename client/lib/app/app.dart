@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:nouvella/app/app_controller.dart';
 import 'package:nouvella/features/canvas/canvas_screen.dart';
@@ -15,7 +17,8 @@ class WidgetSketchApp extends StatefulWidget {
   State<WidgetSketchApp> createState() => _WidgetSketchAppState();
 }
 
-class _WidgetSketchAppState extends State<WidgetSketchApp> {
+class _WidgetSketchAppState extends State<WidgetSketchApp>
+    with WidgetsBindingObserver {
   late final AppController _controller;
   late final bool _ownsController;
   int _currentIndex = 0;
@@ -27,6 +30,7 @@ class _WidgetSketchAppState extends State<WidgetSketchApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _ownsController = widget.controller == null;
     _controller = widget.controller ?? AppController();
     _syncShellSnapshot();
@@ -55,7 +59,17 @@ class _WidgetSketchAppState extends State<WidgetSketchApp> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        _controller.isInitialized &&
+        _controller.hasActiveWorkspace) {
+      unawaited(_controller.syncAllCircles());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controller.removeListener(_onControllerChanged);
     if (_ownsController) {
       _controller.dispose();

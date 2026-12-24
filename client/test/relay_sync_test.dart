@@ -409,5 +409,59 @@ void main() {
       expect(idB.session.userId, isNot(equals(idA1.session.userId)));
       expect(idB.device.id, isNot(equals(idA1.device.id)));
     });
+
+    test('initialize automatically syncs pending circle sketches and updates widget',
+        () async {
+      final sharedBackend = InMemoryBackendAdapter();
+      await sharedBackend.signInAnonymously();
+      final circle = await sharedBackend.createCircle(localName: 'AutoSync');
+
+      final keyStore = InMemoryCircleKeyStore();
+      final circleKey = await keyStore.generateAndSaveKey(circle.id);
+
+      // Enqueue a sketch while the recipient app is closed
+      final cipher = AesGcmCipherService();
+      final pending = await cipher.encryptEnvelope(
+        payload: DecryptedPayload(
+          type: SketchPayloadType.textNote,
+          createdAt: DateTime.utc(2026, 9, 1, 8, 30),
+          caption: 'Guten Morgen beim Öffnen!',
+        ),
+        circleId: circle.id,
+        senderDeviceId: 'sender-dev',
+        circleKeyBytes: circleKey,
+      );
+      await sharedBackend.sendEncryptedEnvelope(pending);
+
+      final widgetBridge = NoopHomeWidgetBridge();
+      final controller = AppController(
+        configStore: InMemoryServerConfigStore(
+          initialConfig: ServerConfig.custom(
+            serverUrl: 'https://selfhosted.example.org',
+            anonKey: 'sb_publishable_test_key_123456',
+          ),
+        ),
+        secureStorage: InMemorySecureStorage(),
+        circleKeyStore: keyStore,
+        circleNameStore: InMemoryCircleNameStore(),
+        localWidgetStore: InMemoryLocalWidgetStore(),
+        homeWidgetBridge: widgetBridge,
+        backendFactory: (_) => sharedBackend,
+      );
+
+      await controller.initialize();
+
+      expect(controller.inboxMessages.length, equals(1));
+      expect(
+        controller.inboxMessages.first.payload.caption,
+        equals('Guten Morgen beim Öffnen!'),
+      );
+      expect(
+        widgetBridge.lastPublished?.caption,
+        equals('Guten Morgen beim Öffnen!'),
+      );
+
+      controller.dispose();
+    });
   });
 }

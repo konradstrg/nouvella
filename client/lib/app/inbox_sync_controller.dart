@@ -104,6 +104,39 @@ class InboxSyncController extends ChangeNotifier {
     return report;
   }
 
+  /// Syncs all circles incrementally and refreshes the native home-screen
+  /// widget once at the end.
+  Future<void> syncAllCircles(
+    Iterable<String> circleIds, {
+    bool forceFullSync = false,
+  }) async {
+    final syncService = _syncService;
+    if (syncService == null) return;
+
+    var totalDecrypted = 0;
+    var totalPruned = 0;
+    SyncReport? latestReport;
+    for (final circleId in circleIds) {
+      final report = await syncService.syncCircle(
+        circleId: circleId,
+        forceFullSync: forceFullSync,
+        updateWidget: false,
+      );
+      totalDecrypted += report.decryptedCount;
+      totalPruned += report.prunedExpiredCount;
+      latestReport = report;
+    }
+
+    if (totalDecrypted > 0 || totalPruned > 0) {
+      await syncService.refreshWidgetFromStore(clearIfEmpty: totalPruned > 0);
+    }
+    if (latestReport != null) {
+      _lastSyncReport = latestReport;
+    }
+    _inboxMessages = await syncService.loadValidLocalMessages();
+    notifyListeners();
+  }
+
   Future<int> pruneExpiredMessages() async {
     final removed = await _localWidgetStore.pruneExpired();
     if (removed > 0) {

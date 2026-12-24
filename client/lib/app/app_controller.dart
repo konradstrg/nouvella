@@ -184,6 +184,7 @@ class AppController extends ChangeNotifier {
       initialInbox: loadedInbox,
       circleIds: loadedCircles.map((c) => c.id),
     );
+    await inboxSyncController.syncAllCircles(loadedCircles.map((c) => c.id));
     _statusMessage = offline
         ? 'Offline-Vorschau aktiv (keine Serververbindung).'
         : 'Verbunden';
@@ -392,6 +393,12 @@ class AppController extends ChangeNotifier {
     if (circleId == null) return null;
     return syncCircle(circleId, forceFullSync: forceFullSync);
   }
+
+  Future<void> syncAllCircles({bool forceFullSync = false}) =>
+      inboxSyncController.syncAllCircles(
+        circlesController.circles.map((c) => c.id),
+        forceFullSync: forceFullSync,
+      );
 
   Future<int> pruneExpiredMessages() =>
       inboxSyncController.pruneExpiredMessages();
