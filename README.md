@@ -74,3 +74,7 @@ Eine vollständige Schritt-für-Schritt-Anleitung (inkl. Migrationen, APNs/FCM-S
 - [SELF_HOSTING.md](SELF_HOSTING.md) – Eigenbetrieb mit Supabase CLI / Docker
 - [SECURITY.md](SECURITY.md) – Sicherheitsstatus, Audit-Checkliste & Schwachstellenmeldung
 - [CONTRIBUTING.md](CONTRIBUTING.md) – Mitwirken, KI-Richtlinien & Hosting-Plattform-Hinweise
+
+## Lizenz
+
+Dieses Projekt steht unter der **Mozilla Public License 2.0 (MPL-2.0)** – Details siehe [LICENSE](LICENSE).
