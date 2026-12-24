@@ -83,6 +83,7 @@ class _NouvellaAppState extends State<NouvellaApp>
       title: 'Nouvella',
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFFD97706)),
+        fontFamily: 'DMSerifDisplay',
         useMaterial3: true,
       ),
       home: !_controller.isInitialized
