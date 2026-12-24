@@ -1,0 +1,182 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:nouvella/app/app_controller.dart';
+import 'package:nouvella/core/config/server_config.dart';
+import 'package:nouvella/core/storage/secure_storage.dart';
+import 'package:nouvella/core/utils/format_helpers.dart';
+import 'package:nouvella/features/canvas/drawing_canvas.dart';
+import 'package:nouvella/features/canvas/stroke_models.dart';
+import 'package:nouvella/features/circles/circle_name_store.dart';
+import 'package:nouvella/features/e2ee/encrypted_envelope.dart';
+import 'package:nouvella/features/e2ee/peer_trust_store.dart';
+import 'package:nouvella/features/widgets_sync/home_widget_bridge.dart';
+import 'package:nouvella/features/widgets_sync/in_memory_backend_adapter.dart';
+import 'package:nouvella/features/widgets_sync/local_widget_store.dart';
+import 'package:nouvella/features/widgets_sync/sync_inbox_screen.dart';
+
+// Valid 1x1 transparent PNG
+const String _samplePngBase64 =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+
+void main() {
+  group('Format helpers', () {
+    test('shortId safely handles short and long strings without RangeError', () {
+      expect(shortId('abc'), equals('abc'));
+      expect(shortId('12345678'), equals('12345678'));
+      expect(shortId('1234567890'), equals('12345678…'));
+      expect(shortId('1234567890', maxLength: 6, ellipsis: false), equals('123456'));
+    });
+
+    test('formatCompactLocalDateTime produces YYYY-MM-DD HH:MM', () {
+      final formatted = formatCompactLocalDateTime(DateTime(2026, 4, 5, 9, 7));
+      expect(formatted, equals('2026-04-05 09:07'));
+    });
+  });
+
+  group('DrawingCanvasController', () {
+    test('records strokes, skips jitter duplicates, supports undo and clear', () {
+      final controller = DrawingCanvasController();
+      expect(controller.hasStrokes, isFalse);
+      expect(controller.isDrawing, isFalse);
+
+      controller.startStroke(
+        const StrokePoint(x: 0.1, y: 0.2),
+        colorArgb: 0xFF1F2937,
+        strokeWidth: 5.0,
+      );
+      expect(controller.isDrawing, isTrue);
+      expect(controller.hasStrokes, isTrue);
+
+      // Jitter duplicate within 0.0005 threshold is ignored
+      controller.appendPoint(const StrokePoint(x: 0.1001, y: 0.2001));
+      expect(controller.activePoints?.length, equals(1));
+
+      controller.appendPoint(const StrokePoint(x: 0.5, y: 0.6));
+      expect(controller.activePoints?.length, equals(2));
+
+      controller.endStroke();
+      expect(controller.isDrawing, isFalse);
+      expect(controller.committedStrokes.length, equals(1));
+
+      final doc = controller.toDocument(caption: '  Hallo  ');
+      expect(doc.caption, equals('Hallo'));
+      expect(doc.strokes.length, equals(1));
+      expect(doc.strokes.first.points.length, equals(2));
+
+      controller.undo();
+      expect(controller.hasStrokes, isFalse);
+
+      controller.startStroke(
+        const StrokePoint(x: 0.2, y: 0.2),
+        colorArgb: 0xFFE11D48,
+        strokeWidth: 4.0,
+      );
+      controller.clear();
+      expect(controller.hasStrokes, isFalse);
+      expect(controller.isDrawing, isFalse);
+
+      controller.dispose();
+    });
+  });
+
+  group('SyncInboxScreen rendering', () {
+    testWidgets('renders 1:1 vector sketch and PNG image messages without error',
+        (WidgetTester tester) async {
+      final store = InMemoryLocalWidgetStore();
+      final now = DateTime.now().toUtc();
+      const doc = DrawingDocument(
+        strokes: <DrawingStroke>[
+          DrawingStroke(
+            points: <StrokePoint>[
+              StrokePoint(x: 0.1, y: 0.1),
+              StrokePoint(x: 0.9, y: 0.9),
+            ],
+            colorArgb: 0xFF2563EB,
+            strokeWidth: 6,
+          ),
+        ],
+        backgroundColorArgb: 0xFFE0F2FE,
+        caption: 'Vektor-Skizze',
+      );
+
+      await store.saveAll([
+        StoredWidgetMessage(
+          messageId: 'msg-vector',
+          circleId: 'circle-1',
+          senderDeviceId: 'dev-1',
+          payload: DecryptedPayload(
+            type: SketchPayloadType.vectorSketch,
+            createdAt: now.add(const Duration(seconds: 2)),
+            caption: 'Vektor-Skizze',
+            strokeDocumentJson: doc.toJson(),
+          ),
+          receivedAt: now,
+          expiresAt: now.add(const Duration(days: 5)),
+        ),
+        StoredWidgetMessage(
+          messageId: 'msg-png',
+          circleId: 'circle-1',
+          senderDeviceId: 'dev-1',
+          payload: DecryptedPayload(
+            type: SketchPayloadType.pngImage,
+            createdAt: now.add(const Duration(seconds: 1)),
+            caption: 'PNG-Skizze',
+            pngBytesBase64: _samplePngBase64,
+          ),
+          receivedAt: now,
+          expiresAt: now.add(const Duration(days: 5)),
+        ),
+      ]);
+
+      final controller = AppController(
+        configStore: InMemoryServerConfigStore(
+          initialConfig: ServerConfig.custom(
+            serverUrl: 'https://selfhosted.example.org',
+            anonKey: 'sb_publishable_test_key_123456',
+          ),
+        ),
+        secureStorage: InMemorySecureStorage(),
+        peerTrustStore: InMemoryPeerTrustStore(),
+        circleNameStore: InMemoryCircleNameStore(),
+        localWidgetStore: store,
+        homeWidgetBridge: NoopHomeWidgetBridge(),
+        backendFactory: (cfg) => InMemoryBackendAdapter(serverConfig: cfg),
+      );
+      await controller.initialize();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SyncInboxScreen(controller: controller),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Vektor-Skizze'), findsOneWidget);
+
+      // Verify 1:1 AspectRatio for rendered sketch previews
+      final aspectRatios = tester.widgetList<AspectRatio>(find.byType(AspectRatio));
+      expect(aspectRatios, isNotEmpty);
+      for (final ar in aspectRatios) {
+        expect(ar.aspectRatio, equals(1.0));
+      }
+
+      // Scroll down to PNG card and confirm Image.memory renders
+      await tester.scrollUntilVisible(
+        find.text('PNG-Skizze'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('PNG-Skizze'), findsOneWidget);
+      expect(find.byType(Image), findsOneWidget);
+      expect(base64Decode(_samplePngBase64), isA<Uint8List>());
+
+      controller.dispose();
+    });
+  });
+}
