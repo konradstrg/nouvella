@@ -296,6 +296,24 @@ class SupabaseBackendAdapter implements BackendAdapter {
   }
 
   @override
+  Future<void> leaveCircle(String circleId) async {
+    final user = _client.auth.currentUser;
+    if (user == null) {
+      throw StateError('Nicht angemeldet.');
+    }
+    await _client
+        .from('circle_members')
+        .delete()
+        .eq('circle_id', circleId)
+        .eq('user_id', user.id);
+  }
+
+  @override
+  Future<void> deleteCircle(String circleId) async {
+    await _client.from('circles').delete().eq('id', circleId);
+  }
+
+  @override
   Future<CircleInvite> createCircleInvite({
     required String circleId,
     int ttlHours = 24,

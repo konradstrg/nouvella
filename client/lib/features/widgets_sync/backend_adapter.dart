@@ -43,6 +43,12 @@ abstract class BackendAdapter {
 
   Future<List<Circle>> listCircles();
 
+  /// Removes the currently signed-in user from [circleId].
+  Future<void> leaveCircle(String circleId);
+
+  /// Permanently deletes [circleId] (owner-only on server).
+  Future<void> deleteCircle(String circleId);
+
   /// Creates a short-lived invite for [circleId] (owner-only on server).
   Future<CircleInvite> createCircleInvite({
     required String circleId,

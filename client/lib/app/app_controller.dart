@@ -334,6 +334,41 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  Future<void> renameCircle(String circleId, String newName) =>
+      circlesController.renameCircle(circleId, newName);
+
+  Future<void> leaveCircle(String circleId) async {
+    final backend = _runtime?.backend;
+    if (backend == null) {
+      throw StateError('Kein Server verbunden.');
+    }
+    _setBusy(true);
+    try {
+      await circlesController.leaveCircle(backend, circleId);
+      await inboxSyncController.syncRealtimeSubscriptions(
+        circlesController.circles.map((c) => c.id),
+      );
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  Future<void> deleteCircle(String circleId) async {
+    final backend = _runtime?.backend;
+    if (backend == null) {
+      throw StateError('Kein Server verbunden.');
+    }
+    _setBusy(true);
+    try {
+      await circlesController.deleteCircle(backend, circleId);
+      await inboxSyncController.syncRealtimeSubscriptions(
+        circlesController.circles.map((c) => c.id),
+      );
+    } finally {
+      _setBusy(false);
+    }
+  }
+
   Future<int> sendPayloadToSelectedCircle(DecryptedPayload payload) async {
     final circleId = selectedCircleId;
     final localDevice = device;

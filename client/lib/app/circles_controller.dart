@@ -88,6 +88,38 @@ class CirclesController extends ChangeNotifier {
     return joinedCircleId;
   }
 
+  Future<void> renameCircle(String circleId, String newName) async {
+    final trimmed = newName.trim();
+    if (trimmed.isEmpty) return;
+    await _circleNameStore.setName(circleId, trimmed);
+    _circles = _circles
+        .map((c) => c.id == circleId ? c.copyWith(localName: trimmed) : c)
+        .toList(growable: false);
+    notifyListeners();
+  }
+
+  Future<void> leaveCircle(BackendAdapter backend, String circleId) async {
+    await backend.leaveCircle(circleId);
+    await _reloadAfterRemoval(backend, removedCircleId: circleId);
+  }
+
+  Future<void> deleteCircle(BackendAdapter backend, String circleId) async {
+    await backend.deleteCircle(circleId);
+    await _reloadAfterRemoval(backend, removedCircleId: circleId);
+  }
+
+  Future<void> _reloadAfterRemoval(
+    BackendAdapter backend, {
+    required String removedCircleId,
+  }) async {
+    _circles = await applyLocalNames(await backend.listCircles());
+    if (_selectedCircleId == removedCircleId ||
+        !_circles.any((c) => c.id == _selectedCircleId)) {
+      _selectedCircleId = _circles.isNotEmpty ? _circles.first.id : null;
+    }
+    notifyListeners();
+  }
+
   void recordKeyChangeAlerts(Iterable<PeerTrustEvaluation> alerts) {
     var changed = false;
     for (final alert in alerts) {
@@ -101,6 +133,7 @@ class CirclesController extends ChangeNotifier {
 
   Future<void> acceptPeerKeyChange(PublicKeyBundle bundle) async {
     await _peerTrustStore.acceptKeyChange(bundle);
+    await _peerTrustStore.markVerified(bundle.deviceId);
     _keyChangeAlertsByDevice.remove(bundle.deviceId);
     notifyListeners();
   }

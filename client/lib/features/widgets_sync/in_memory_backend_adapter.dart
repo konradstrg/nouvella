@@ -130,6 +130,35 @@ class InMemoryBackendAdapter implements BackendAdapter {
   Future<List<Circle>> listCircles() async => List<Circle>.unmodifiable(_circles);
 
   @override
+  Future<void> leaveCircle(String circleId) async {
+    final session = await signInAnonymously();
+    final idx = _circles.indexWhere((c) => c.id == circleId);
+    if (idx == -1) return;
+    final circle = _circles[idx];
+    final remaining = circle.members
+        .where((m) => m.userId != session.userId)
+        .toList(growable: false);
+    if (remaining.isEmpty) {
+      _circles.removeAt(idx);
+    } else {
+      _circles[idx] = circle.copyWith(members: remaining);
+    }
+  }
+
+  @override
+  Future<void> deleteCircle(String circleId) async {
+    final session = await signInAnonymously();
+    final idx = _circles.indexWhere((c) => c.id == circleId);
+    if (idx == -1) return;
+    if (_circles[idx].createdBy != session.userId) {
+      throw StateError('Nur der Kreis-Ersteller darf diesen Kreis löschen.');
+    }
+    _circles.removeAt(idx);
+    _envelopes.removeWhere((e) => e.circleId == circleId);
+    _invitesByHash.removeWhere((_, inv) => inv.circleId == circleId);
+  }
+
+  @override
   Future<CircleInvite> createCircleInvite({
     required String circleId,
     int ttlHours = 24,

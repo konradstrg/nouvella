@@ -31,6 +31,33 @@ class _ServerSettingsScreenState extends State<ServerSettingsScreen> {
   }
 
   Future<void> _disconnect() async {
+    final hasBundledDefault = ServerConfig.bundledDefault() != null;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(
+          hasBundledDefault
+              ? 'Standard-Server wiederherstellen?'
+              : 'Server-Verbindung trennen?',
+        ),
+        content: const Text(
+          'Die gespeicherte Server-Konfiguration wird entfernt. '
+          'Deine lokalen E2EE-Schlüssel bleiben auf dem Gerät erhalten.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Abbrechen'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(hasBundledDefault ? 'Zurücksetzen' : 'Trennen'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
     await widget.controller.disconnectServer();
     if (!mounted) return;
     setState(() => _externalFeedback = 'Server-Verbindung getrennt.');

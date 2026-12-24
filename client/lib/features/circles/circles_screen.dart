@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nouvella/app/app_controller.dart';
 import 'package:nouvella/core/utils/format_helpers.dart';
+import 'package:nouvella/features/circles/circle_models.dart';
 import 'package:nouvella/shared/widgets/section_card.dart';
 
 class CirclesScreen extends StatelessWidget {
@@ -114,6 +115,65 @@ class CirclesScreen extends StatelessWidget {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Beitritt fehlgeschlagen: $e')),
+      );
+    }
+  }
+
+  Future<void> _showRenameCircleDialog(
+    BuildContext context,
+    Circle circle,
+  ) async {
+    final renamed = await showDialog<String>(
+      context: context,
+      builder: (_) => _TextInputDialog(
+        title: 'Kreis umbenennen',
+        labelText: 'Neuer lokaler Name',
+        helperText: 'Wird nur lokal gespeichert – der Server sieht keinen Klartext.',
+        confirmLabel: 'Speichern',
+        initialValue: circle.localName,
+      ),
+    );
+    if (renamed == null || renamed.isEmpty) return;
+    await controller.renameCircle(circle.id, renamed);
+  }
+
+  Future<void> _confirmRemoveCircle(
+    BuildContext context,
+    Circle circle, {
+    required bool isOwner,
+  }) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(isOwner ? 'Kreis löschen?' : 'Kreis verlassen?'),
+        content: Text(
+          isOwner
+              ? '„${circle.localName}“ wird für alle Mitglieder dauerhaft vom Server gelöscht.'
+              : 'Du verlässt „${circle.localName}“ und erhältst keine weiteren Skizzen daraus.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Abbrechen'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(isOwner ? 'Löschen' : 'Verlassen'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      if (isOwner) {
+        await controller.deleteCircle(circle.id);
+      } else {
+        await controller.leaveCircle(circle.id);
+      }
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Aktion fehlgeschlagen: $e')),
       );
     }
   }
@@ -235,6 +295,38 @@ class CirclesScreen extends StatelessWidget {
                             subtitle: Text(
                               '${circle.members.length} Mitglied(er) • ID: ${shortId(circle.id)}',
                             ),
+                            trailing: PopupMenuButton<String>(
+                              tooltip: 'Kreis-Optionen',
+                              onSelected: (action) {
+                                if (action == 'rename') {
+                                  _showRenameCircleDialog(context, circle);
+                                } else if (action == 'remove') {
+                                  final isOwner =
+                                      circle.createdBy == controller.session?.userId;
+                                  _confirmRemoveCircle(
+                                    context,
+                                    circle,
+                                    isOwner: isOwner,
+                                  );
+                                }
+                              },
+                              itemBuilder: (_) {
+                                final isOwner =
+                                    circle.createdBy == controller.session?.userId;
+                                return <PopupMenuEntry<String>>[
+                                  const PopupMenuItem<String>(
+                                    value: 'rename',
+                                    child: Text('Umbenennen (lokal)'),
+                                  ),
+                                  PopupMenuItem<String>(
+                                    value: 'remove',
+                                    child: Text(
+                                      isOwner ? 'Kreis löschen' : 'Kreis verlassen',
+                                    ),
+                                  ),
+                                ];
+                              },
+                            ),
                             onTap: () => controller.selectCircle(circle.id),
                           ),
                       ],
@@ -280,6 +372,7 @@ class _TextInputDialog extends StatefulWidget {
     required this.title,
     required this.labelText,
     required this.confirmLabel,
+    this.initialValue = '',
     this.hintText,
     this.helperText,
     this.textCapitalization = TextCapitalization.sentences,
@@ -288,6 +381,7 @@ class _TextInputDialog extends StatefulWidget {
   final String title;
   final String labelText;
   final String confirmLabel;
+  final String initialValue;
   final String? hintText;
   final String? helperText;
   final TextCapitalization textCapitalization;
@@ -297,7 +391,13 @@ class _TextInputDialog extends StatefulWidget {
 }
 
 class _TextInputDialogState extends State<_TextInputDialog> {
-  final TextEditingController _controller = TextEditingController();
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialValue);
+  }
 
   @override
   void dispose() {
