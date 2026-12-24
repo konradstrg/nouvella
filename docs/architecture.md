@@ -51,11 +51,9 @@ flowchart LR
 4. **`features/canvas/`:**
    - Normalisierte Vektor-Striche (`0.0..1.0`), `CustomPainter`, Undo/Clear, Kurznachricht sowie `CanvasExporter` (Stroke-JSON + gerendertes PNG für den lokalen Encryption-Pipeline-Test und Widget-Snapshot).
 5. **`features/widgets_sync/`:**
-   - **`BackendAdapter`:** Entkoppelt das Backend (`SupabaseBackendAdapter` mit isoliertem `SupabaseClient` für Laufzeit-Serverwechsel; `InMemoryBackendAdapter` für Demo/Tests).
+   - **`BackendAdapter`:** Entkoppelt das Backend (`SupabaseBackendAdapter` mit isoliertem `SupabaseClient` für Laufzeit-Serverwechsel; `InMemoryBackendAdapter` unter `test/support/` für Tests).
    - **`RelaySyncService`:** Lädt Envelopes, entschlüsselt lokal, speichert im `LocalWidgetStore`, bereinigt abgelaufene TTLs und stößt die `HomeWidgetBridge` an.
    - **`HomeWidgetBridge`:** Übergibt lokal entschlüsselte Vorschaudaten per `home_widget` an iOS WidgetKit (App Group) und Android AppWidget/Glance.
-6. **`features/supporter/`:**
-   - `SupporterBillingService` (Interface + Mock/Stub) für freiwillige Unterstützung. Bewusst **ohne** Abhängigkeiten aus Kern-Features, damit niemals Feature-Gates entstehen.
 
 ## Supabase-Backend (`supabase/`)
 

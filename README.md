@@ -35,8 +35,7 @@ Eine **100 % Open-Source**, Ende-zu-Ende-verschlüsselte (E2EE) Flutter-App, mit
 │   │   │   ├── canvas/         # CustomPainter Stroke-Engine + JSON/PNG-Export
 │   │   │   ├── e2ee/           # KeyManager, CipherService (X25519 + HKDF + AES-GCM)
 │   │   │   ├── widgets_sync/   # BackendAdapter, SupabaseAdapter, RelaySync, home_widget
-│   │   │   ├── settings/       # Custom Server URL / Anon Key testen & speichern
-│   │   │   └── supporter/      # Freiwilliges Supporter-Abo (ohne Feature-Gate)
+│   │   │   └── settings/       # Server-Setup & Einstellungen (URL / Anon Key)
 │   │   └── shared/
 │   ├── test/                   # Unit- & Widget-Tests
 │   ├── ios/Runner/             # WidgetKit & App-Group-Gerüst + Guide
@@ -53,7 +52,7 @@ Eine **100 % Open-Source**, Ende-zu-Ende-verschlüsselte (E2EE) Flutter-App, mit
 
 ## Schnellstart
 
-### 1. Flutter Client starten (lokaler Demo-Modus ohne Server)
+### 1. Flutter Client starten
 
 ```bash
 cd client
@@ -62,7 +61,7 @@ flutter test
 flutter run
 ```
 
-Ohne eigene Server-URL startet die App im lokalen Demo-Modus (`InMemoryBackendAdapter`), sodass du Zeichenfläche, E2EE-Selbsttest, Kreise und Widget-Vorschau direkt ausprobieren kannst.
+Beim ersten Start gibst du deine Supabase Project API URL und den Publishable / Anon Key ein.
 
 ### 2. Eigenes Supabase-Backend lokal starten
 
