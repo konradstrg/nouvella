@@ -78,34 +78,62 @@ class _ServerSettingsScreenState extends State<ServerSettingsScreen> {
               subtitle: config == null
                   ? 'Offline-Vorschau aktiv (kein Server konfiguriert)'
                   : 'Verbunden mit ${config.normalizedUrl}',
-              child: ServerConfigForm(
-                controller: widget.controller,
-                saveLabel: 'Speichern',
-                saveIcon: Icons.save,
-                urlHintText:
-                    'https://dein-projekt.supabase.co oder http://10.0.2.2:54321',
-                externalFeedback: _externalFeedback,
-                onSaved: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Supabase-Instanz gespeichert und verbunden.'),
-                    ),
-                  );
-                },
-                extraActions: [
-                  if (config != null)
-                    OutlinedButton.icon(
-                      onPressed: _copyConnectionLink,
-                      icon: const Icon(Icons.share),
-                      label: const Text('Link kopieren'),
-                    ),
-                  TextButton(
-                    onPressed: widget.controller.isBusy ? null : _disconnect,
-                    child: Text(
-                      hasBundledDefault
-                          ? 'Standard wiederherstellen'
-                          : 'Verbindung trennen',
-                    ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ServerConfigForm(
+                    controller: widget.controller,
+                    saveLabel: 'Speichern',
+                    saveIcon: Icons.save,
+                    urlHintText:
+                        'https://dein-projekt.supabase.co oder http://10.0.2.2:54321',
+                    externalFeedback: _externalFeedback,
+                    onSaved: () {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Supabase-Instanz gespeichert und verbunden.',
+                          ),
+                        ),
+                      );
+                    },
+                    extraActions: [
+                      if (config != null)
+                        OutlinedButton.icon(
+                          onPressed: _copyConnectionLink,
+                          icon: const Icon(Icons.share),
+                          label: const Text('Link kopieren'),
+                        ),
+                      TextButton(
+                        onPressed: widget.controller.isBusy ? null : _disconnect,
+                        child: Text(
+                          hasBundledDefault
+                              ? 'Standard wiederherstellen'
+                              : 'Verbindung trennen',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.lock_outline,
+                        size: 16,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'Alle Skizzen und Nachrichten sind Ende-zu-Ende-verschlüsselt.',
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
+                              ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

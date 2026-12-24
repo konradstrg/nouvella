@@ -186,7 +186,7 @@ class AppController extends ChangeNotifier {
     );
     _statusMessage = offline
         ? 'Offline-Vorschau aktiv (keine Serververbindung).'
-        : 'Verbunden mit ${candidateBackend.serverConfig.normalizedUrl}';
+        : 'Verbunden';
 
     if (previousRuntime != null &&
         !identical(previousRuntime.backend, candidateBackend)) {
