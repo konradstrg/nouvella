@@ -1,5 +1,5 @@
 // ============================================================================
-// WidgetSketch (Nouvella) - Edge Function: cleanup-expired
+// Nouvella - Edge Function: cleanup-expired
 // ============================================================================
 // Deletes expired rows from `encrypted_messages` and `circle_invites`
 // (where expires_at <= now()) and safely removes unreferenced encrypted blob

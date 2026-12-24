@@ -1,6 +1,6 @@
-# Self-Hosting Guide – WidgetSketch (`nouvella`)
+# Self-Hosting Guide – Nouvella
 
-WidgetSketch ist zu 100 % selbst hostbar. Das komplette Relay-Backend liegt unter [`supabase/`](supabase/) und lässt sich reproduzierbar mit der Supabase CLI und Docker (oder gegen eine selbst gehostete Supabase-Docker-Instanz) betreiben.
+Nouvella ist zu 100 % selbst hostbar. Das komplette Relay-Backend liegt unter [`supabase/`](supabase/) und lässt sich reproduzierbar mit der Supabase CLI und Docker (oder gegen eine selbst gehostete Supabase-Docker-Instanz) betreiben.
 
 ## Voraussetzungen
 
@@ -125,8 +125,8 @@ curl -X POST "https://<deine-supabase-domain>/functions/v1/cleanup-expired" \
 ```bash
 cd client
 flutter run \
-  --dart-define=WIDGETSKETCH_SUPABASE_URL=https://supabase.deine-domain.de \
-  --dart-define=WIDGETSKETCH_SUPABASE_ANON_KEY=dein-publishable-anon-key
+  --dart-define=NOUVELLA_SUPABASE_URL=https://supabase.deine-domain.de \
+  --dart-define=NOUVELLA_SUPABASE_ANON_KEY=dein-publishable-anon-key
 ```
 
 ---

@@ -1,4 +1,4 @@
--- Local development seed file for WidgetSketch (Nouvella).
+-- Local development seed file for Nouvella.
 -- Intentionally contains NO plaintext user content and NO hardcoded private keys.
 --
 -- During local testing with `supabase start`, create test users via the app's

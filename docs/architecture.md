@@ -1,8 +1,8 @@
-# Architektur – WidgetSketch (`nouvella`)
+# Architektur – Nouvella
 
 ## Überblick
 
-WidgetSketch folgt einem **Zero-Knowledge-Relay-Modell**: Das Backend (Supabase) fungiert ausschließlich als authentifizierter, ephemeral arbeitender Briefkasten für verschlüsselte Envelopes und öffentliche Schlüsselbündel. Alle zeichen-, entschlüsselungs- und widgetrelevanten Vorgänge finden vollständig auf dem Endgerät statt.
+Nouvella folgt einem **Zero-Knowledge-Relay-Modell**: Das Backend (Supabase) fungiert ausschließlich als authentifizierter, ephemeral arbeitender Briefkasten für verschlüsselte Envelopes und öffentliche Schlüsselbündel. Alle zeichen-, entschlüsselungs- und widgetrelevanten Vorgänge finden vollständig auf dem Endgerät statt.
 
 ```mermaid
 flowchart LR

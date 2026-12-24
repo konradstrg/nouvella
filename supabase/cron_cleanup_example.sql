@@ -1,5 +1,5 @@
 -- ============================================================================
--- WidgetSketch (Nouvella) - Optional Hourly TTL Cleanup via pg_cron + pg_net
+-- Nouvella - Optional Hourly TTL Cleanup via pg_cron + pg_net
 -- ============================================================================
 -- Run this once in the Supabase SQL Editor (after deploying `cleanup-expired`
 -- and setting `CLEANUP_CRON_SECRET` via `supabase secrets set`).

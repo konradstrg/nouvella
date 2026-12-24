@@ -1,4 +1,4 @@
-# E2EE-Modell – WidgetSketch (`nouvella`)
+# E2EE-Modell – Nouvella
 
 > **Ansatz:** Pragmatische, leichtgewichtige Ende-zu-Ende-Verschlüsselung (**1 gemeinsamer AES-256-GCM-Schlüssel pro Kreis**) – optimiert für eine kleine, alltagstaugliche Home-Widget-App für Freunde, Paare und Familien ohne kompliziertes Key-Management.
 

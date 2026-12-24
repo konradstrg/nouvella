@@ -1,5 +1,5 @@
 -- ============================================================================
--- WidgetSketch (Nouvella) - Postgres RLS Smoke Test (Circle-Key Model)
+-- Nouvella - Postgres RLS Smoke Test (Circle-Key Model)
 -- ============================================================================
 -- Run against a local Supabase instance after `supabase db reset`:
 --   psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \

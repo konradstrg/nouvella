@@ -1,4 +1,4 @@
-# WidgetSketch (Arbeitstitel / Repo-Paket: `nouvella`)
+# Nouvella
 
 Eine **100 % Open-Source**, Ende-zu-Ende-verschlüsselte (E2EE) Flutter-App, mit der Freunde, Familien und Paare Zeichnungen und Kurznachrichten direkt auf die Home-Screen-Widgets anderer Geräte senden können – ohne Feature-Paywalls und vollständig selbst hostbar.
 

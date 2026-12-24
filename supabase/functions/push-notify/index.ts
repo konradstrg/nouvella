@@ -1,5 +1,5 @@
 // ============================================================================
-// WidgetSketch (Nouvella) - Edge Function: push-notify
+// Nouvella - Edge Function: push-notify
 // ============================================================================
 // Triggers silent/content-free push notifications (APNs / FCM) after an
 // encrypted envelope has been uploaded to `encrypted_messages`.

@@ -1,4 +1,4 @@
-# WidgetSketch (`nouvella`) – Flutter Client
+# Nouvella – Flutter Client
 
 Open-Source, E2EE-verschlüsselter Flutter-Client für Android, iOS und Web zum Teilen von Skizzen und Kurznachrichten direkt auf Home-Screen-Widgets.
 

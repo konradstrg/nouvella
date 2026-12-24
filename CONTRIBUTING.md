@@ -1,4 +1,4 @@
-# Contributing zu WidgetSketch (`nouvella`)
+# Contributing zu Nouvella
 
 Vielen Dank für dein Interesse am Projekt! Beiträge zu Code, Kryptografie-Reviews, Plattform-Widgets, Übersetzungen und Dokumentation sind herzlich willkommen.
 

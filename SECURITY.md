@@ -1,4 +1,4 @@
-# Security Policy – WidgetSketch (`nouvella`)
+# Security Policy – Nouvella
 
 ## Aktueller Sicherheitsstatus: Prototyp (Audit ausstehend)
 

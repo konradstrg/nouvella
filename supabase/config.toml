@@ -1,4 +1,4 @@
-# Supabase local development configuration for WidgetSketch (Nouvella)
+# Supabase local development configuration for Nouvella
 # Docs: https://supabase.com/docs/guides/cli/config
 
 project_id = "widgetsketch-local"
