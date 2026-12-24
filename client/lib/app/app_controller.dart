@@ -67,8 +67,8 @@ class AppController extends ChangeNotifier {
   BackendAdapter? _backend;
   AuthService? _authService;
   RelaySyncService? _syncService;
-  StreamSubscription<String>? _realtimeSubscription;
-  bool _realtimeActive = false;
+  final Map<String, StreamSubscription<String>> _realtimeSubscriptions =
+      <String, StreamSubscription<String>>{};
 
   ServerConfig? _serverConfig;
   bool _initialized = false;
@@ -79,7 +79,8 @@ class AppController extends ChangeNotifier {
   String? _selectedCircleId;
   List<StoredWidgetMessage> _inboxMessages = const <StoredWidgetMessage>[];
   SyncReport? _lastSyncReport;
-  List<PeerTrustEvaluation> _keyChangeAlerts = const <PeerTrustEvaluation>[];
+  final Map<String, PeerTrustEvaluation> _keyChangeAlertsByDevice =
+      <String, PeerTrustEvaluation>{};
 
   bool get isInitialized => _initialized;
   bool get isBusy => _busy;
@@ -88,7 +89,7 @@ class AppController extends ChangeNotifier {
   bool get isOfflinePreview => _offlinePreview;
   bool get isConnected =>
       !_offlinePreview && _backend != null && _authService?.session != null;
-  bool get isRealtimeActive => _realtimeActive;
+  bool get isRealtimeActive => _realtimeSubscriptions.isNotEmpty;
   String? get statusMessage => _statusMessage;
   AuthSession? get session => _authService?.session;
   DeviceRegistration? get device => _authService?.device;
@@ -101,7 +102,8 @@ class AppController extends ChangeNotifier {
       _circles.where((c) => c.id == _selectedCircleId).firstOrNull;
   List<StoredWidgetMessage> get inboxMessages => _inboxMessages;
   SyncReport? get lastSyncReport => _lastSyncReport;
-  List<PeerTrustEvaluation> get keyChangeAlerts => _keyChangeAlerts;
+  List<PeerTrustEvaluation> get keyChangeAlerts =>
+      List<PeerTrustEvaluation>.unmodifiable(_keyChangeAlertsByDevice.values);
   PeerTrustStore get peerTrustStore => _peerTrustStore;
 
   Future<void> initialize() async {
@@ -111,9 +113,14 @@ class AppController extends ChangeNotifier {
       await _localWidgetStore.pruneExpired();
       _inboxMessages = await _localWidgetStore.listValid();
 
-      _serverConfig = await _configStore.load();
-      if (_serverConfig != null) {
-        await _wireBackend(_backendFactory(_serverConfig!), offline: false);
+      final savedConfig = await _configStore.load();
+      if (savedConfig != null) {
+        _serverConfig = savedConfig;
+        await _wireBackend(
+          _backendFactory(savedConfig),
+          offline: false,
+          newServerConfig: savedConfig,
+        );
       } else {
         _statusMessage = 'Kein Supabase-Server konfiguriert.';
       }
@@ -125,19 +132,22 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  /// Connects and initializes [candidateBackend] transactionally: if setup
+  /// fails, the candidate is disposed and the currently active workspace stays
+  /// intact.
   Future<void> _wireBackend(
-    BackendAdapter backend, {
+    BackendAdapter candidateBackend, {
     required bool offline,
+    ServerConfig? newServerConfig,
+    bool persistConfig = false,
   }) async {
-    await _backend?.dispose();
-
     final authService = AuthService(
-      backend: backend,
+      backend: candidateBackend,
       keyManager: _keyManager,
       secureStorage: _secureStorage,
     );
     final syncService = RelaySyncService(
-      backend: backend,
+      backend: candidateBackend,
       keyManager: _keyManager,
       cipherService: _cipherService,
       localStore: _localWidgetStore,
@@ -145,26 +155,57 @@ class AppController extends ChangeNotifier {
       peerTrustStore: _peerTrustStore,
     );
 
-    _backend = backend;
+    List<Circle> loadedCircles;
+    List<StoredWidgetMessage> loadedInbox;
+    try {
+      await authService.initializeDevice();
+      loadedCircles =
+          await _applyLocalCircleNames(await candidateBackend.listCircles());
+      if (loadedCircles.isEmpty) {
+        final defaultName = offline ? 'Offline-Kreis' : 'Mein Kreis';
+        final defaultCircle =
+            await candidateBackend.createCircle(localName: defaultName);
+        await _circleNameStore.setName(defaultCircle.id, defaultName);
+        loadedCircles = <Circle>[defaultCircle];
+      }
+      loadedInbox = await syncService.loadValidLocalMessages();
+    } catch (_) {
+      await candidateBackend.dispose();
+      rethrow;
+    }
+
+    if (persistConfig && newServerConfig != null) {
+      await _configStore.save(newServerConfig);
+    }
+
+    // Swap in the new runtime only after initialization & persistence succeeded
+    final previousBackend = _backend;
+    await _cancelAllRealtimeSubscriptions();
+
+    _backend = candidateBackend;
     _authService = authService;
     _syncService = syncService;
     _offlinePreview = offline;
-
-    await authService.initializeDevice();
-    _circles = await _applyLocalCircleNames(await backend.listCircles());
-    if (_circles.isEmpty) {
-      final defaultName = offline ? 'Offline-Kreis' : 'Mein Kreis';
-      final defaultCircle = await backend.createCircle(localName: defaultName);
-      await _circleNameStore.setName(defaultCircle.id, defaultName);
-      _circles = <Circle>[defaultCircle];
+    if (newServerConfig != null) {
+      _serverConfig = newServerConfig;
+    } else if (offline) {
+      _serverConfig = null;
     }
-    _selectedCircleId = _circles.isNotEmpty ? _circles.first.id : null;
-    _inboxMessages = await syncService.loadValidLocalMessages();
-    _keyChangeAlerts = const <PeerTrustEvaluation>[];
-    await _resubscribeRealtime();
+
+    _circles = loadedCircles;
+    _selectedCircleId = loadedCircles.isNotEmpty ? loadedCircles.first.id : null;
+    _inboxMessages = loadedInbox;
+    _keyChangeAlertsByDevice.clear();
+    _lastSyncReport = null;
+
+    await _syncRealtimeSubscriptions();
     _statusMessage = offline
         ? 'Offline-Vorschau aktiv (keine Serververbindung).'
-        : 'Verbunden mit ${backend.serverConfig.normalizedUrl}';
+        : 'Verbunden mit ${candidateBackend.serverConfig.normalizedUrl}';
+
+    if (previousBackend != null && !identical(previousBackend, candidateBackend)) {
+      await previousBackend.dispose();
+    }
   }
 
   Future<List<Circle>> _applyLocalCircleNames(List<Circle> circles) async {
@@ -176,27 +217,50 @@ class AppController extends ChangeNotifier {
         .toList(growable: false);
   }
 
-  Future<void> _resubscribeRealtime() async {
-    await _realtimeSubscription?.cancel();
-    _realtimeSubscription = null;
-    _realtimeActive = false;
+  Future<void> _cancelAllRealtimeSubscriptions() async {
+    final subs = List<StreamSubscription<String>>.of(
+      _realtimeSubscriptions.values,
+    );
+    _realtimeSubscriptions.clear();
+    for (final sub in subs) {
+      await sub.cancel();
+    }
+  }
 
+  /// Ensures active realtime subscriptions exist for ALL circles the user
+  /// belongs to (not only the currently selected circle).
+  Future<void> _syncRealtimeSubscriptions() async {
     final backend = _backend;
-    final circleId = _selectedCircleId;
-    if (backend == null || circleId == null) {
+    if (backend == null) {
+      await _cancelAllRealtimeSubscriptions();
       return;
     }
 
-    _realtimeSubscription = backend.subscribeToCircleMessages(circleId).listen(
-      (_) {
-        unawaited(syncSelectedCircle());
-      },
-      onError: (_) {
-        _realtimeActive = false;
-        notifyListeners();
-      },
-    );
-    _realtimeActive = true;
+    final targetIds = _circles.map((c) => c.id).toSet();
+
+    // Cancel subscriptions for circles we no longer belong to
+    final staleIds = _realtimeSubscriptions.keys
+        .where((id) => !targetIds.contains(id))
+        .toList(growable: false);
+    for (final id in staleIds) {
+      final sub = _realtimeSubscriptions.remove(id);
+      await sub?.cancel();
+    }
+
+    // Add subscriptions for newly created/joined circles
+    for (final circleId in targetIds) {
+      if (_realtimeSubscriptions.containsKey(circleId)) continue;
+      _realtimeSubscriptions[circleId] =
+          backend.subscribeToCircleMessages(circleId).listen(
+        (_) {
+          unawaited(syncCircle(circleId));
+        },
+        onError: (_) {
+          _realtimeSubscriptions.remove(circleId);
+          notifyListeners();
+        },
+      );
+    }
   }
 
   /// Explicit opt-in offline preview mode (never auto-triggered by a fake URL).
@@ -221,12 +285,18 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  /// Validates, connects, and persists [config] transactionally: if connecting
+  /// fails, neither the persisted config nor any currently active workspace is
+  /// overwritten.
   Future<void> saveCustomServerConfig(ServerConfig config) async {
     _setBusy(true);
     try {
-      await _configStore.save(config);
-      _serverConfig = config;
-      await _wireBackend(_backendFactory(config), offline: false);
+      await _wireBackend(
+        _backendFactory(config),
+        offline: false,
+        newServerConfig: config,
+        persistConfig: true,
+      );
     } catch (e) {
       _statusMessage = 'Verbindung fehlgeschlagen: $e';
       rethrow;
@@ -240,9 +310,7 @@ class AppController extends ChangeNotifier {
   Future<void> disconnectServer() async {
     _setBusy(true);
     try {
-      await _realtimeSubscription?.cancel();
-      _realtimeSubscription = null;
-      _realtimeActive = false;
+      await _cancelAllRealtimeSubscriptions();
       await _backend?.dispose();
       _backend = null;
       _authService = null;
@@ -251,10 +319,16 @@ class AppController extends ChangeNotifier {
       _circles = const <Circle>[];
       _selectedCircleId = null;
       _lastSyncReport = null;
+      _keyChangeAlertsByDevice.clear();
 
-      _serverConfig = await _configStore.clear();
-      if (_serverConfig != null) {
-        await _wireBackend(_backendFactory(_serverConfig!), offline: false);
+      final fallbackConfig = await _configStore.clear();
+      _serverConfig = fallbackConfig;
+      if (fallbackConfig != null) {
+        await _wireBackend(
+          _backendFactory(fallbackConfig),
+          offline: false,
+          newServerConfig: fallbackConfig,
+        );
       } else {
         _statusMessage = 'Verbindung getrennt.';
       }
@@ -266,7 +340,6 @@ class AppController extends ChangeNotifier {
   void selectCircle(String circleId) {
     if (_selectedCircleId == circleId) return;
     _selectedCircleId = circleId;
-    unawaited(_resubscribeRealtime());
     notifyListeners();
   }
 
@@ -284,7 +357,7 @@ class AppController extends ChangeNotifier {
       await _circleNameStore.setName(created.id, trimmed);
       _circles = await _applyLocalCircleNames(await backend.listCircles());
       _selectedCircleId = created.id;
-      await _resubscribeRealtime();
+      await _syncRealtimeSubscriptions();
       return created;
     } finally {
       _setBusy(false);
@@ -322,7 +395,7 @@ class AppController extends ChangeNotifier {
       final joinedCircleId = await backend.joinCircleByInvite(rawCode);
       _circles = await _applyLocalCircleNames(await backend.listCircles());
       _selectedCircleId = joinedCircleId;
-      await _resubscribeRealtime();
+      await _syncRealtimeSubscriptions();
       return joinedCircleId;
     } finally {
       _setBusy(false);
@@ -347,11 +420,13 @@ class AppController extends ChangeNotifier {
           payload: payload,
           outKeyChanges: changed,
         );
-        await syncSelectedCircle();
+        await syncCircle(circleId);
         return count;
       } finally {
         if (changed.isNotEmpty) {
-          _keyChangeAlerts = changed;
+          for (final alert in changed) {
+            _keyChangeAlertsByDevice[alert.bundle.deviceId] = alert;
+          }
           notifyListeners();
         }
       }
@@ -360,33 +435,47 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<SyncReport?> syncSelectedCircle() async {
-    final circleId = _selectedCircleId;
+  Future<SyncReport?> syncCircle(
+    String circleId, {
+    bool forceFullSync = false,
+  }) async {
     final localDevice = device;
     final syncService = _syncService;
-    if (circleId == null || localDevice == null || syncService == null) {
+    if (localDevice == null || syncService == null) {
       return null;
     }
 
-    _lastSyncReport = await syncService.syncCircle(
+    final report = await syncService.syncCircle(
       circleId: circleId,
       localDeviceId: localDevice.id,
+      forceFullSync: forceFullSync,
     );
-    _keyChangeAlerts = _lastSyncReport!.keyChangeAlerts;
+    _lastSyncReport = report;
+    for (final alert in report.keyChangeAlerts) {
+      _keyChangeAlertsByDevice[alert.bundle.deviceId] = alert;
+    }
     _inboxMessages = await syncService.loadValidLocalMessages();
     notifyListeners();
-    return _lastSyncReport;
+    return report;
+  }
+
+  Future<SyncReport?> syncSelectedCircle({bool forceFullSync = false}) async {
+    final circleId = _selectedCircleId;
+    if (circleId == null) return null;
+    return syncCircle(circleId, forceFullSync: forceFullSync);
   }
 
   /// Explicitly approves a peer device's new identity key after out-of-band
-  /// fingerprint comparison.
+  /// fingerprint comparison, then performs a full resync to recover any
+  /// previously blocked envelopes from that device.
   Future<void> acceptPeerKeyChange(PublicKeyBundle bundle) async {
     await _peerTrustStore.acceptKeyChange(bundle);
-    _keyChangeAlerts = _keyChangeAlerts
-        .where((alert) => alert.bundle.deviceId != bundle.deviceId)
-        .toList(growable: false);
+    _keyChangeAlertsByDevice.remove(bundle.deviceId);
+    _syncService?.resetSyncCursor();
     notifyListeners();
-    await syncSelectedCircle();
+    for (final circle in _circles) {
+      await syncCircle(circle.id, forceFullSync: true);
+    }
   }
 
   /// Rotates this device's X25519 prekey while preserving its Ed25519 identity
@@ -406,6 +495,9 @@ class AppController extends ChangeNotifier {
 
   Future<int> pruneExpiredMessages() async {
     final removed = await _localWidgetStore.pruneExpired();
+    if (removed > 0) {
+      await _syncService?.refreshWidgetFromStore(clearIfEmpty: true);
+    }
     _inboxMessages = await _localWidgetStore.listValid();
     notifyListeners();
     return removed;
@@ -418,7 +510,7 @@ class AppController extends ChangeNotifier {
 
   @override
   void dispose() {
-    unawaited(_realtimeSubscription?.cancel());
+    unawaited(_cancelAllRealtimeSubscriptions());
     _backend?.dispose();
     super.dispose();
   }
