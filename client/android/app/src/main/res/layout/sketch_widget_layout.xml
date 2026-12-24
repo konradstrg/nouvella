@@ -31,7 +31,7 @@
             android:layout_weight="1"
             android:gravity="center"
             android:padding="12dp"
-            android:text="WidgetSketch\nNoch keine Skizze"
+            android:text="Nouvella\nNoch keine Skizze"
             android:textColor="#6B7280"
             android:textSize="13sp" />
 

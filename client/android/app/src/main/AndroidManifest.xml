@@ -2,7 +2,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
-        android:label="WidgetSketch"
+        android:label="Nouvella"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
@@ -24,11 +24,11 @@
             </intent-filter>
         </activity>
 
-        <!-- WidgetSketch Home-Screen Widget -->
+        <!-- Nouvella Home-Screen Widget -->
         <receiver
             android:name=".widget.SketchWidgetReceiver"
             android:exported="true"
-            android:label="WidgetSketch">
+            android:label="Nouvella">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

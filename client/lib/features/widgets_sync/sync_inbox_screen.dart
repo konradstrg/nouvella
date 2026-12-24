@@ -57,7 +57,7 @@ class SyncInboxScreen extends StatelessWidget {
                             content: Text(
                               pinned
                                   ? 'Widget-Anfrage an deinen Launcher gesendet.'
-                                  : 'Bitte füge „WidgetSketch“ manuell über den Home-Screen hinzu.',
+                                  : 'Bitte füge „Nouvella“ manuell über den Home-Screen hinzu.',
                             ),
                           ),
                         );

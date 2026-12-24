@@ -100,7 +100,7 @@ class ServerSettingsScreen extends StatelessWidget {
                   OutlinedButton.icon(
                     onPressed: () => showLicensePage(
                       context: context,
-                      applicationName: 'WidgetSketch',
+                      applicationName: 'Nouvella',
                     ),
                     icon: const Icon(Icons.description_outlined),
                     label: const Text('Open-Source-Lizenzen'),

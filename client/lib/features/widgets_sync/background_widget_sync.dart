@@ -36,7 +36,7 @@ Future<void> widgetBackgroundCallback(Uri? uri) async {
       );
     }
   } catch (e) {
-    debugPrint('WidgetSketch background sync failed: $e');
+    debugPrint('Nouvella background sync failed: $e');
   } finally {
     await runtime.dispose();
   }

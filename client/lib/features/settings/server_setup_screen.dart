@@ -48,7 +48,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('WidgetSketch einrichten')),
+      appBar: AppBar(title: const Text('Nouvella einrichten')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [

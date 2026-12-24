@@ -11,7 +11,7 @@ import 'package:nouvella/features/widgets_sync/in_memory_backend_adapter.dart';
 import 'package:nouvella/features/widgets_sync/local_widget_store.dart';
 
 void main() {
-  testWidgets('WidgetSketchApp shows self-hosting setup when unconfigured',
+  testWidgets('NouvellaApp shows self-hosting setup when unconfigured',
       (WidgetTester tester) async {
     final controller = AppController(
       configStore: InMemoryServerConfigStore(),
@@ -23,10 +23,10 @@ void main() {
       backendFactory: (config) => InMemoryBackendAdapter(serverConfig: config),
     );
 
-    await tester.pumpWidget(WidgetSketchApp(controller: controller));
+    await tester.pumpWidget(NouvellaApp(controller: controller));
     await tester.pumpAndSettle();
 
-    expect(find.text('WidgetSketch einrichten'), findsOneWidget);
+    expect(find.text('Nouvella einrichten'), findsOneWidget);
     expect(find.text('Verbinden & Speichern'), findsOneWidget);
 
     // Entering explicit offline preview unlocks the full tab shell
@@ -42,7 +42,7 @@ void main() {
     await tester.tap(offlineBtn);
     await tester.pumpAndSettle();
 
-    expect(find.text('WidgetSketch'), findsOneWidget);
+    expect(find.text('Nouvella'), findsOneWidget);
     expect(find.text('Zeichnen'), findsOneWidget);
     expect(find.text('Kreise'), findsOneWidget);
     expect(find.text('Widget'), findsOneWidget);
@@ -51,7 +51,7 @@ void main() {
     controller.dispose();
   });
 
-  testWidgets('WidgetSketchApp opens workspace directly when server is configured',
+  testWidgets('NouvellaApp opens workspace directly when server is configured',
       (WidgetTester tester) async {
     final savedConfig = ServerConfig.custom(
       serverUrl: 'https://selfhosted.example.org',
@@ -68,10 +68,10 @@ void main() {
       backendFactory: (config) => InMemoryBackendAdapter(serverConfig: config),
     );
 
-    await tester.pumpWidget(WidgetSketchApp(controller: controller));
+    await tester.pumpWidget(NouvellaApp(controller: controller));
     await tester.pumpAndSettle();
 
-    expect(find.text('WidgetSketch'), findsOneWidget);
+    expect(find.text('Nouvella'), findsOneWidget);
     expect(find.text('Offline-Vorschau'), findsNothing);
     expect(find.text('Zeichnen'), findsOneWidget);
     expect(find.text('Kreise'), findsOneWidget);

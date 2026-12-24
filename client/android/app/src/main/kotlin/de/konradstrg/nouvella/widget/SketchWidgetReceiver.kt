@@ -20,7 +20,7 @@ import java.util.Locale
 import java.util.TimeZone
 
 /**
- * WidgetSketch (Nouvella) - Android Home-Screen AppWidgetProvider.
+ * Nouvella - Android Home-Screen AppWidgetProvider.
  *
  * Features:
  * - Renders locally decrypted square sketch on top + message & German timestamp below

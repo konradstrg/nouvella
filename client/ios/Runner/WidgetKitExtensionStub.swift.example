@@ -1,5 +1,5 @@
 // ============================================================================
-// WidgetSketch (Nouvella) - iOS WidgetKit Extension Scaffold (EXAMPLE)
+// Nouvella - iOS WidgetKit Extension Scaffold (EXAMPLE)
 // ============================================================================
 // IMPORTANT:
 // Do NOT compile this file directly inside the main `Runner` target.
@@ -116,7 +116,7 @@ struct WidgetSketchHomeWidget: Widget {
         StaticConfiguration(kind: kind, provider: SketchTimelineProvider()) { entry in
             WidgetSketchEntryView(entry: entry)
         }
-        .configurationDisplayName("WidgetSketch")
+        .configurationDisplayName("Nouvella")
         .description("Zeigt die neueste lokal entschlüsselte Skizze deines Kreises.")
         .supportedFamilies([.systemSmall, .systemMedium])
     }

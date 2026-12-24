@@ -3,5 +3,5 @@ import 'package:nouvella/app/app.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const WidgetSketchApp());
+  runApp(const NouvellaApp());
 }

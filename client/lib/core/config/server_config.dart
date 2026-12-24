@@ -17,9 +17,10 @@ class ServerConfigValidationException implements Exception {
 /// Self-Hosting-First design:
 /// - By default [bundledDefault] returns `null`, so users connect to their own
 ///   self-hosted or cloud Supabase instance during first launch.
-/// - If a distribution build explicitly supplies `WIDGETSKETCH_SUPABASE_URL`
-///   and `WIDGETSKETCH_SUPABASE_ANON_KEY` via `--dart-define`, [bundledDefault]
-///   returns that pre-configured instance (still overridable in Settings).
+/// - If a distribution build explicitly supplies `NOUVELLA_SUPABASE_URL`
+///   and `NOUVELLA_SUPABASE_ANON_KEY` (or the legacy `WIDGETSKETCH_*`
+///   equivalents) via `--dart-define`, [bundledDefault] returns that
+///   pre-configured instance (still overridable in Settings).
 class ServerConfig {
   const ServerConfig({
     required this.serverUrl,
@@ -27,15 +28,31 @@ class ServerConfig {
     this.isCustom = true,
   });
 
-  static const String _bundledServerUrl = String.fromEnvironment(
+  static const String _nouvellaServerUrl = String.fromEnvironment(
+    'NOUVELLA_SUPABASE_URL',
+    defaultValue: '',
+  );
+
+  static const String _legacyServerUrl = String.fromEnvironment(
     'WIDGETSKETCH_SUPABASE_URL',
     defaultValue: '',
   );
 
-  static const String _bundledAnonKey = String.fromEnvironment(
+  static const String _nouvellaAnonKey = String.fromEnvironment(
+    'NOUVELLA_SUPABASE_ANON_KEY',
+    defaultValue: '',
+  );
+
+  static const String _legacyAnonKey = String.fromEnvironment(
     'WIDGETSKETCH_SUPABASE_ANON_KEY',
     defaultValue: '',
   );
+
+  static String get _bundledServerUrl =>
+      _nouvellaServerUrl.isNotEmpty ? _nouvellaServerUrl : _legacyServerUrl;
+
+  static String get _bundledAnonKey =>
+      _nouvellaAnonKey.isNotEmpty ? _nouvellaAnonKey : _legacyAnonKey;
 
   /// Optional build-time default server configuration. Returns `null` for
   /// pure self-hosting (BYOS) builds.

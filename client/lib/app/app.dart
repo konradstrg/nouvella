@@ -8,16 +8,16 @@ import 'package:nouvella/features/settings/server_settings_screen.dart';
 import 'package:nouvella/features/settings/server_setup_screen.dart';
 import 'package:nouvella/features/widgets_sync/sync_inbox_screen.dart';
 
-class WidgetSketchApp extends StatefulWidget {
-  const WidgetSketchApp({super.key, this.controller});
+class NouvellaApp extends StatefulWidget {
+  const NouvellaApp({super.key, this.controller});
 
   final AppController? controller;
 
   @override
-  State<WidgetSketchApp> createState() => _WidgetSketchAppState();
+  State<NouvellaApp> createState() => _NouvellaAppState();
 }
 
-class _WidgetSketchAppState extends State<WidgetSketchApp>
+class _NouvellaAppState extends State<NouvellaApp>
     with WidgetsBindingObserver {
   late final AppController _controller;
   late final bool _ownsController;
@@ -80,7 +80,7 @@ class _WidgetSketchAppState extends State<WidgetSketchApp>
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'WidgetSketch',
+      title: 'Nouvella',
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFFD97706)),
         useMaterial3: true,
@@ -93,7 +93,7 @@ class _WidgetSketchAppState extends State<WidgetSketchApp>
               ? ServerSetupScreen(controller: _controller)
               : Scaffold(
                   appBar: AppBar(
-                    title: const Text('WidgetSketch'),
+                    title: const Text('Nouvella'),
                     actions: [
                       if (_controller.isOfflinePreview)
                         const Padding(
