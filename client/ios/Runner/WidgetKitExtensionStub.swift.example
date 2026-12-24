@@ -82,26 +82,29 @@ struct WidgetSketchEntryView: View {
     }
 
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
+        VStack(alignment: .leading, spacing: 6) {
             if let uiImage = loadedImage {
                 Image(uiImage: uiImage)
                     .resizable()
-                    .scaledToFill()
-            } else {
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(red: 1.0, green: 0.984, blue: 0.949))
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+            } else if entry.caption.isEmpty {
                 Color(red: 1.0, green: 0.984, blue: 0.949)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
             }
 
             if !entry.caption.isEmpty {
                 Text(entry.caption)
-                    .font(.caption)
-                    .lineLimit(2)
-                    .padding(6)
-                    .background(.ultraThinMaterial)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                    .padding(8)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .containerBackground(.fill.tertiary, for: .widget)
+        .padding(8)
+        .containerBackground(.background, for: .widget)
     }
 }
 
