@@ -20,19 +20,38 @@ class _WidgetSketchAppState extends State<WidgetSketchApp> {
   late final bool _ownsController;
   int _currentIndex = 0;
 
+  bool _lastInitialized = false;
+  bool _lastHasWorkspace = false;
+  bool _lastOfflinePreview = false;
+
   @override
   void initState() {
     super.initState();
     _ownsController = widget.controller == null;
     _controller = widget.controller ?? AppController();
+    _syncShellSnapshot();
     _controller.addListener(_onControllerChanged);
     if (!_controller.isInitialized) {
       _controller.initialize();
     }
   }
 
+  void _syncShellSnapshot() {
+    _lastInitialized = _controller.isInitialized;
+    _lastHasWorkspace = _controller.hasActiveWorkspace;
+    _lastOfflinePreview = _controller.isOfflinePreview;
+  }
+
+  /// Rebuilds the top-level shell ONLY when root routing/workspace state
+  /// changes; individual tab screens listen locally via [ListenableBuilder].
   void _onControllerChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    final changed = _controller.isInitialized != _lastInitialized ||
+        _controller.hasActiveWorkspace != _lastHasWorkspace ||
+        _controller.isOfflinePreview != _lastOfflinePreview;
+    if (changed) {
+      setState(_syncShellSnapshot);
+    }
   }
 
   @override
