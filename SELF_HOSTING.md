@@ -1,124 +1,90 @@
 # Self-Hosting Guide – Nouvella
 
-Nouvella ist zu 100 % selbst hostbar. Das komplette Relay-Backend liegt unter [`supabase/`](supabase/) und lässt sich reproduzierbar mit der Supabase CLI und Docker (oder gegen eine selbst gehostete Supabase-Docker-Instanz) betreiben.
+Nouvella ist zu 100 % selbst hostbar. Das komplette Relay-Backend liegt unter [`supabase/`](supabase/) und lässt sich mit der Supabase CLI (lokal via Docker oder gegen ein eigenes Supabase-Projekt) betreiben.
 
 ## Voraussetzungen
 
-- **Docker** (laufender Docker-Daemon)
+- **Docker** (für lokalen Betrieb)
 - **Supabase CLI** (`supabase --version`)
 - **Flutter SDK** (für den Client unter `client/`)
-- Optional für Push-Benachrichtigungen: Apple Developer APNs `.p8`-Key und/oder Firebase Cloud Messaging (FCM v1) Service Account
+- Optional für Push-Benachrichtigungen: APNs `.p8`-Key (iOS) und/oder FCM v1 Service Account (Android)
 
----
+## 1. Supabase lokal starten
 
-## Schritt 1: Supabase lokal starten
-
-Wechsle in das **Root-Verzeichnis** des Repositories (dort, wo `client/` und `supabase/` auf derselben Ebene liegen):
+Im Root-Verzeichnis des Repositories:
 
 ```bash
 supabase start
 ```
 
-Die CLI startet Postgres, GoTrue (Auth), PostgREST, Storage und Edge Runtime lokal und gibt am Ende die lokalen Zugangsdaten aus:
+Die CLI gibt am Ende **API URL** (`http://127.0.0.1:54321`) und **Publishable / Anon Key** aus.
 
-- **API URL:** `http://127.0.0.1:54321`
-- **Publishable / Anon Key:** `<local-anon-key>`
-- **Studio URL:** `http://127.0.0.1:54323`
+> **Android-Emulator:** `127.0.0.1` des Host-Rechners ist dort über `http://10.0.2.2:54321` erreichbar. `ServerConfig` erlaubt HTTP ausschließlich für `localhost`, `127.0.0.1` und `10.0.2.2`; für alle Remote-Hosts ist HTTPS Pflicht.
 
-> **Hinweis für Android-Emulator:** Aus dem Android-Emulator ist `127.0.0.1` des Host-Rechners unter `http://10.0.2.2:54321` erreichbar. `ServerConfig` erlaubt HTTP explizit für `localhost`, `127.0.0.1` und `10.0.2.2` – für alle anderen Hosts wird HTTPS erzwungen.
+## 2. Migrationen & RLS anwenden
 
----
-
-## Schritt 2: Datenbank-Migrationen & RLS anwenden
-
-Wende die Migrationen unter `supabase/migrations/` sauber an:
+Lokal:
 
 ```bash
 supabase db reset
 ```
 
-Dadurch werden erstellt:
-- Tabellen: `devices`, `circles`, `circle_members`, `circle_invites`, `encrypted_messages`
-- Privater Storage-Bucket `encrypted-blobs` (`public = false`, max. 2 MiB)
-- Alle strikten Row-Level-Security-(RLS)-Policies und `SECURITY DEFINER`-Hilfsfunktionen
-
-Für ein bereits laufendes Remote-/Self-Hosted-Projekt statt `db reset`:
+Für ein laufendes Remote-/Self-Hosted-Projekt:
 
 ```bash
 supabase db push
 ```
 
----
+Erstellt werden die Tabellen `devices`, `circles`, `circle_members`, `circle_invites`, `encrypted_messages`, der private Storage-Bucket `encrypted-blobs` (`public = false`, max. 2 MiB) sowie alle RLS-Policies.
 
-## Schritt 3: Secrets für APNs, FCM & TTL-Cleanup setzen
+## 3. Secrets & Edge Functions (optional)
 
-Lege für lokale Edge-Function-Tests eine **nicht eingecheckte** Datei `supabase/.env.local` an (durch `.gitignore` ausgeschlossen):
+Für lokale Tests lege eine nicht eingecheckte Datei `supabase/.env.local` an:
 
 ```env
-# Gemeinsames Secret für den TTL-Cleanup-Cronjob
 CLEANUP_CRON_SECRET=replace-with-strong-random-secret
 
-# iOS APNs (optional – ohne Secrets läuft push-notify im Stub-Modus)
+# Optional: iOS APNs
 APNS_TEAM_ID=YOUR_APPLE_TEAM_ID
 APNS_KEY_ID=YOUR_APNS_KEY_ID
 APNS_BUNDLE_ID=de.konradstrg.nouvella
 APNS_PRIVATE_KEY_P8="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"
 APNS_USE_SANDBOX=true
 
-# Android FCM v1 (optional – ohne Secrets läuft push-notify im Stub-Modus)
+# Optional: Android FCM v1
 FCM_PROJECT_ID=your-firebase-project-id
 FCM_SERVICE_ACCOUNT_JSON='{"type":"service_account",...}'
 ```
 
-Für ein gehostetes/verlinktes Supabase-Projekt setzt du die Secrets per CLI:
+Für eine gehostete Instanz per CLI setzen und deployen:
 
 ```bash
 supabase secrets set \
   CLEANUP_CRON_SECRET="replace-with-strong-random-secret" \
-  APNS_TEAM_ID="YOUR_APPLE_TEAM_ID" \
-  APNS_KEY_ID="YOUR_APNS_KEY_ID" \
-  APNS_BUNDLE_ID="de.konradstrg.nouvella" \
-  APNS_USE_SANDBOX="false" \
-  FCM_PROJECT_ID="your-firebase-project-id"
-```
+  APNS_BUNDLE_ID="de.konradstrg.nouvella"
 
----
-
-## Schritt 4: Edge Functions lokal starten oder deployen
-
-Lokal mit Secrets testen:
-
-```bash
-supabase functions serve --env-file supabase/.env.local
-```
-
-Auf eine eigene Supabase-Instanz deployen:
-
-```bash
 supabase functions deploy push-notify
 supabase functions deploy cleanup-expired --no-verify-jwt
 ```
 
-### TTL-Cleanup per Cron einrichten
+### TTL-Cleanup per Cron
 
-Die Funktion `cleanup-expired` löscht abgelaufene Einträge aus `encrypted_messages` sowie zugehörige Blobs aus `encrypted-blobs`. Rufe sie regelmäßig (z. B. stündlich via System-Cron, Kubernetes CronJob oder direkt per `pg_cron` + `pg_net` – fertige Vorlage siehe [`supabase/cron_cleanup_example.sql`](supabase/cron_cleanup_example.sql)) auf:
+`cleanup-expired` löscht abgelaufene Nachrichten, unreferenzierte Blobs und abgelaufene Einladungen (Vorlage für `pg_cron` siehe [`supabase/cron_cleanup_example.sql`](supabase/cron_cleanup_example.sql)):
 
 ```bash
 curl -X POST "https://<deine-supabase-domain>/functions/v1/cleanup-expired" \
   -H "x-cron-secret: <CLEANUP_CRON_SECRET>"
 ```
 
----
+## 4. App verbinden
 
-## Schritt 5: Flutter-App auf deine eigene Instanz zeigen
+### Direkt in der App
 
-### Option A: Direkt in der App (ohne Neubau)
+1. App starten (`cd client && flutter run`).
+2. Beim ersten Start (oder später im Tab **Einstellungen**) **Supabase Project API URL** und **Publishable / Anon Key** eingeben.
+3. **Verbindung testen** und anschließend speichern.
 
-1. Starte die App (`cd client && flutter run`).
-2. Trage beim ersten Start (oder später im Tab **Einstellungen**) deine **Supabase Project API URL** (z. B. `https://supabase.deine-domain.de` oder lokal `http://10.0.2.2:54321`) und deinen **Supabase Publishable / Anon Key** ein.
-3. Klicke auf **Verbindung testen** und anschließend auf **Verbinden & Speichern** (bzw. **Speichern**).
-
-### Option B: Standard-Instanz beim Build festlegen
+### Standard-Instanz beim Build vorbelegen (optional)
 
 ```bash
 cd client
@@ -127,11 +93,9 @@ flutter run \
   --dart-define=NOUVELLA_SUPABASE_ANON_KEY=dein-publishable-anon-key
 ```
 
----
+## Checkliste für den Produktivbetrieb
 
-## Produktiv-Checkliste für Self-Hoster
-
-- **TLS/HTTPS erzwingen** (z. B. via Caddy, Traefik oder Nginx vor dem Supabase Kong/API-Gateway).
-- **Anonyme Anmeldungen aktivieren** (`enable_anonymous_sign_ins = true` in `config.toml` / GoTrue-Env `GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED=true`) und **Rate-Limits** am Reverse-Proxy setzen.
-- **Keine öffentlichen Storage-Buckets** – überprüfe, dass `storage.buckets.public` für `encrypted-blobs` immer `false` ist.
-- **Regelmäßige TTL-Löschung** verifizieren, damit abgelaufene Ciphertexte nicht dauerhaft liegen bleiben.
+- **HTTPS erzwingen** (z. B. via Caddy, Traefik oder Nginx vor Supabase).
+- **Anonyme Anmeldungen aktivieren** (`enable_anonymous_sign_ins = true`) und Rate-Limits am Reverse-Proxy setzen.
+- **Privaten Storage prüfen:** `encrypted-blobs` muss immer `public = false` bleiben.
+- **Regelmäßiges TTL-Cleanup** einrichten, damit abgelaufene Ciphertexte zeitnah gelöscht werden.

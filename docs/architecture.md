@@ -1,23 +1,21 @@
 # Architektur – Nouvella
 
-## Überblick
-
-Nouvella folgt einem **Zero-Knowledge-Relay-Modell**: Das Backend (Supabase) fungiert ausschließlich als authentifizierter, ephemeral arbeitender Briefkasten für verschlüsselte Envelopes und minimale Routing-Metadaten. Alle zeichen-, entschlüsselungs- und widgetrelevanten Vorgänge finden vollständig auf dem Endgerät statt.
+Nouvella folgt einem **Zero-Knowledge-Relay-Modell**: Das Supabase-Backend fungiert ausschließlich als authentifizierter, ephemerer Briefkasten für verschlüsselte Envelopes und minimale Routing-Metadaten. Zeichnen, Ver-/Entschlüsselung und Widget-Rendering laufen vollständig auf dem Endgerät.
 
 ```mermaid
 flowchart LR
   subgraph Sender["Sender-Gerät (Flutter)"]
-    Canvas["Canvas (CustomPainter)\nStroke-JSON / PNG"]
+    Canvas["Canvas\nStroke-JSON / PNG"]
     E2EESend["CipherService\nAES-256-GCM (Kreis-Schlüssel)"]
-    AdapterSend["BackendAdapter\n(SupabaseBackendAdapter)"]
+    AdapterSend["SupabaseBackendAdapter"]
     Canvas --> E2EESend --> AdapterSend
   end
 
-  subgraph Relay["Self-Hostbares Supabase-Backend"]
-    DB["Postgres + strikte RLS\n(devices, circles, circle_invites,\nencrypted_messages)"]
-    Storage["Privater Bucket\nencrypted-blobs\n(<circle_id>/<msg_id>.bin)"]
-    PushFn["Edge Function\npush-notify\n(content-free APNs/FCM)"]
-    CronFn["Edge Function\ncleanup-expired\n(TTL-Löschung)"]
+  subgraph Relay["Supabase-Backend (Self-Hostbar)"]
+    DB["Postgres + RLS\n(devices, circles, circle_invites,\nencrypted_messages)"]
+    Storage["Privater Bucket\nencrypted-blobs"]
+    PushFn["push-notify\n(content-free)"]
+    CronFn["cleanup-expired\n(TTL-Löschung)"]
     DB --> PushFn
     CronFn --> DB
     CronFn --> Storage
@@ -27,38 +25,26 @@ flowchart LR
     AdapterRecv["RelaySyncService"]
     E2EERecv["CipherService\n(Kreis-Schlüssel aus Keychain/Keystore)"]
     LocalStore["LocalWidgetStore\n(TTL-Pruning)"]
-    Bridge["home_widget Bridge"]
-    NativeWidget["iOS WidgetKit (App Group)\nAndroid Glance / AppWidget"]
+    Bridge["HomeWidgetBridge"]
+    NativeWidget["Android AppWidget\niOS WidgetKit"]
     AdapterRecv --> E2EERecv --> LocalStore --> Bridge --> NativeWidget
   end
 
   AdapterSend -->|"Ciphertext + Nonce + TTL"| DB
   AdapterSend -->|"Optional: Encrypted Blob"| Storage
-  PushFn -.->|"Silent Wakeup (kein Klartext)"| AdapterRecv
+  PushFn -.->|"Silent Wakeup"| AdapterRecv
   DB -->|"Encrypted Envelopes"| AdapterRecv
 ```
 
-## Schichten im Flutter-Client (`client/lib/`)
+## Flutter-Client (`client/lib/`)
 
-1. **`core/config/` (`ServerConfig` & `ServerConfigStore`):**
-   - Verwaltet Standard- und benutzerdefinierte Self-Hosting-Instanzen (`serverUrl`, `anonKey`).
-   - Erzwingt HTTPS für Remote-Instanzen; erlaubt HTTP ausschließlich für `localhost`, `127.0.0.1` und `10.0.2.2`.
-2. **`core/storage/` (`SecureStorage`):**
-   - Abstrahiert `flutter_secure_storage` (iOS Keychain / Android Keystore) für private E2EE-Schlüssel sowie `InMemorySecureStorage` für Tests.
-3. **`features/e2ee/` (`CircleKeyStore`, `CipherService`, `EncryptedEnvelope`):**
-   - Leichtgewichtiges Kreis-Schlüssel-E2EE: Ein zufälliger 256-Bit-AES-GCM-Schlüssel pro Kreis, gespeichert in `SecureStorage` und ausschließlich out-of-band über Einladungs-Tokens (`CODE#<key>`) geteilt.
-   - Ein einziges Envelope pro Nachricht (`v3`) mit AAD-Bindung an `circleId`, `senderDeviceId` und `storagePath` sowie optionalem verschlüsseltem Blob-Offload.
-4. **`features/canvas/`:**
-   - Normalisierte Vektor-Striche (`0.0..1.0`), `CustomPainter`, Undo/Clear, Kurznachricht sowie `CanvasExporter` (Stroke-JSON + gerendertes PNG für den lokalen Encryption-Pipeline-Test und Widget-Snapshot).
-5. **`features/widgets_sync/`:**
-   - **`BackendAdapter`:** Entkoppelt das Backend (`SupabaseBackendAdapter` mit isoliertem `SupabaseClient` für Laufzeit-Serverwechsel; `InMemoryBackendAdapter` unter `test/support/` für Tests).
-   - **`RelaySyncService`:** Lädt Envelopes, entschlüsselt lokal, speichert im `LocalWidgetStore`, bereinigt abgelaufene TTLs und stößt die `HomeWidgetBridge` an.
-   - **`HomeWidgetBridge`:** Übergibt lokal entschlüsselte Vorschaudaten per `home_widget` an iOS WidgetKit (App Group) und Android AppWidget/Glance.
+- **`app/` (`AppController`, `CirclesController`, `InboxSyncController`, `SessionRuntime`):** Verbindungslebenszyklus, Kreis-Verwaltung, Realtime-Abos und gemeinsamer Runtime-Aufbau für Vordergrund- und Hintergrund-Sync.
+- **`core/` (`ServerConfig`, `SecureStorage`):** Validierung/Persistenz der Supabase-Verbindung (HTTPS-Pflicht für Remote-Hosts) und Keychain-/Keystore-Abstraktion.
+- **`features/e2ee/` (`CircleKeyStore`, `CipherService`, `EncryptedEnvelope`):** Ein 256-Bit-AES-GCM-Schlüssel pro Kreis, gespeichert im Geräte-Keystore und out-of-band per Einladungs-Token (`CODE#<key>`) geteilt. Ein Envelope (`v3`) pro Nachricht mit AAD-Bindung und optionalem Blob-Offload ab 48 KiB.
+- **`features/canvas/`:** Normalisierte Vektor-Striche (`0.0..1.0`), 16 Farben, Radiergummi, Undo/Redo und PNG-Export (512×512) für native Widgets.
+- **`features/widgets_sync/`:** `SupabaseBackendAdapter` (isolierter Client pro Server-Konfiguration), `RelaySyncService` (inkrementeller Sync, TTL-Pruning) und `HomeWidgetBridge` (`home_widget`).
 
 ## Supabase-Backend (`supabase/`)
 
-- **Schema (`20260101000000_init_schema.sql`):** Minimale Tabellen, TTL-Obergrenze (max. 30 Tage), privater Storage-Bucket `encrypted-blobs` (`public = false`).
-- **RLS (`20260101000001_rls_policies.sql`):** `SECURITY DEFINER`-Hilfsfunktionen (`is_circle_member`, `is_circle_owner`, `owns_device`, `shares_circle_with`) mit `SET search_path = ''` verhindern RLS-Rekursionen und sichern Tabellen sowie Storage-Pfade (`<circle_id>/<message_id>.bin`).
-- **Edge Functions:**
-  - `push-notify`: Prüft JWT, Geräteeigentum und Kreismitgliedschaft, ermittelt Zielgeräte serverseitig und sendet inhaltsfreie Wakeup-Pushes (APNs/FCM-Stubs mit klaren TODOs).
-  - `cleanup-expired`: Entfernt abgelaufene Nachrichten + Storage-Blobs per Secret-geschütztem Cron-Aufruf.
+- **Schema & RLS (`supabase/migrations/`):** Minimale Tabellen, TTL-Limit (max. 30 Tage), privater Storage-Bucket `encrypted-blobs` (`<circle_id>/<message_id>.bin`) und `SECURITY DEFINER`-Hilfsfunktionen gegen RLS-Rekursionen.
+- **Edge Functions (`supabase/functions/`):** `push-notify` (inhaltsfreie Wakeup-Pushes nach JWT-/Mitgliedschaftsprüfung) und `cleanup-expired` (Secret-geschützte TTL-Bereinigung).
