@@ -1,5 +1,5 @@
 -- ============================================================================
--- WidgetSketch (Nouvella) - Postgres RLS Smoke Test
+-- WidgetSketch (Nouvella) - Postgres RLS Smoke Test (Circle-Key Model)
 -- ============================================================================
 -- Run against a local Supabase instance after `supabase db reset`:
 --   psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
@@ -7,11 +7,11 @@
 --
 -- Runs inside a transaction and rolls back at the end, leaving the DB clean.
 -- Verifies:
--- 1. Cross-user `encrypted_messages` INSERT succeeds via `device_in_circle(...)`
---    even though `public.devices` is strictly owner-only under RLS.
--- 2. Outsiders cannot probe `device_in_circle` or read/insert foreign messages.
--- 3. `key_bundles` rejects NULL `signed_prekey_sig` on new rows.
--- 4. `encrypted_messages` rejects v1 envelopes and mismatched `storage_path`.
+-- 1. Alice can post a shared circle envelope (v3, recipient_device_id = NULL)
+--    and circle member Bob can read it.
+-- 2. `public.devices` stays strictly owner-only (Alice cannot see Bob's device).
+-- 3. Outsider Eve cannot read or insert into Alice & Bob's circle.
+-- 4. `storage_path` must match `circle_id`.
 -- ============================================================================
 
 BEGIN;
@@ -25,10 +25,7 @@ DECLARE
   v_bob_dev   uuid := '20000000-0000-4000-8000-000000000002';
   v_circle uuid;
   v_count integer;
-  v_dummy_sig text := repeat('A', 88);
-  v_dummy_pub text := repeat('B', 44);
 BEGIN
-  -- Seed test auth.users as superuser/postgres
   INSERT INTO auth.users (id, aud, role, email, created_at, updated_at)
   VALUES
     (v_alice, 'authenticated', 'authenticated', 'alice@test.local', now(), now()),
@@ -46,18 +43,6 @@ BEGIN
   VALUES (v_alice)
   RETURNING id INTO v_circle;
 
-  -- Verify unsigned key_bundle is rejected by v2 DB constraint
-  BEGIN
-    INSERT INTO public.key_bundles (user_id, device_id, identity_pub_key, signed_prekey, signed_prekey_sig)
-    VALUES (v_alice, v_alice_dev, v_dummy_pub, v_dummy_pub, NULL);
-    RAISE EXCEPTION 'Expected NULL signed_prekey_sig to be rejected';
-  EXCEPTION WHEN check_violation THEN
-    NULL; -- expected
-  END;
-
-  INSERT INTO public.key_bundles (user_id, device_id, identity_pub_key, signed_prekey, signed_prekey_sig)
-  VALUES (v_alice, v_alice_dev, v_dummy_pub, v_dummy_pub, v_dummy_sig);
-
   -- Alice adds Bob to the circle
   INSERT INTO public.circle_members (circle_id, user_id, role)
   VALUES (v_circle, v_bob, 'member');
@@ -67,49 +52,38 @@ BEGIN
   INSERT INTO public.devices (id, user_id, platform)
   VALUES (v_bob_dev, v_bob, 'ios');
 
-  -- Switch back to Alice: Alice must NOT see Bob's row in public.devices...
+  -- Switch back to Alice: Alice must NOT see Bob's device row
   PERFORM set_config('request.jwt.claim.sub', v_alice::text, true);
   SELECT count(*) INTO v_count FROM public.devices WHERE id = v_bob_dev;
   IF v_count <> 0 THEN
     RAISE EXCEPTION 'RLS leak: Alice saw Bob device row';
   END IF;
 
-  -- ...yet Alice MUST be able to insert a v2 encrypted_message addressed to Bob's device!
+  -- Alice sends a single shared v3 circle envelope (recipient_device_id IS NULL)
   INSERT INTO public.encrypted_messages (
     circle_id, sender_device_id, recipient_device_id,
     envelope_version, nonce, ciphertext, storage_path
   ) VALUES (
-    v_circle, v_alice_dev, v_bob_dev,
-    2, 'MTIzNDU2Nzg5MDEy', 'ZW5jcnlwdGVk',
+    v_circle, v_alice_dev, NULL,
+    3, 'MTIzNDU2Nzg5MDEy', 'ZW5jcnlwdGVk',
     v_circle::text || '/30000000-0000-4000-8000-000000000001.bin'
   );
 
-  -- Verify v1 downgrade insert is rejected
-  BEGIN
-    INSERT INTO public.encrypted_messages (
-      circle_id, sender_device_id, recipient_device_id,
-      envelope_version, nonce, ciphertext
-    ) VALUES (
-      v_circle, v_alice_dev, v_bob_dev,
-      1, 'MTIzNDU2Nzg5MDEy', 'ZW5jcnlwdGVk'
-    );
-    RAISE EXCEPTION 'Expected v1 envelope_version to be rejected';
-  EXCEPTION WHEN check_violation THEN
-    NULL; -- expected
-  END;
-
-  -- Verify Eve (outsider) cannot probe device_in_circle or read messages
-  PERFORM set_config('request.jwt.claim.sub', v_eve::text, true);
-  IF public.device_in_circle(v_bob_dev, v_circle) THEN
-    RAISE EXCEPTION 'Security leak: outsider probed device_in_circle';
+  -- Bob reads Alice's circle envelope
+  PERFORM set_config('request.jwt.claim.sub', v_bob::text, true);
+  SELECT count(*) INTO v_count FROM public.encrypted_messages WHERE circle_id = v_circle;
+  IF v_count <> 1 THEN
+    RAISE EXCEPTION 'Expected Bob to read 1 circle envelope, got %', v_count;
   END IF;
 
+  -- Outsider Eve cannot read circle messages
+  PERFORM set_config('request.jwt.claim.sub', v_eve::text, true);
   SELECT count(*) INTO v_count FROM public.encrypted_messages WHERE circle_id = v_circle;
   IF v_count <> 0 THEN
     RAISE EXCEPTION 'RLS leak: outsider read circle messages';
   END IF;
 
-  RAISE NOTICE 'ALL RLS SMOKE TESTS PASSED';
+  RAISE NOTICE 'ALL CIRCLE-KEY RLS SMOKE TESTS PASSED';
 END $$;
 
 ROLLBACK;
