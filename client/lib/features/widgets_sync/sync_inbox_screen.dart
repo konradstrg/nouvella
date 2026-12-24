@@ -47,19 +47,6 @@ class SyncInboxScreen extends StatelessWidget {
                     icon: const Icon(Icons.sync),
                     label: const Text('Aktualisieren'),
                   ),
-                  OutlinedButton.icon(
-                    onPressed: () async {
-                      final pruned = await controller.pruneExpiredMessages();
-                      if (!context.mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text('$pruned abgelaufene Skizzen entfernt.'),
-                        ),
-                      );
-                    },
-                    icon: const Icon(Icons.cleaning_services_outlined),
-                    label: const Text('Aufräumen'),
-                  ),
                   if (isAndroid)
                     FilledButton.tonalIcon(
                       onPressed: () async {
