@@ -14,7 +14,7 @@ class CirclesScreen extends StatelessWidget {
       context: context,
       builder: (_) => const _TextInputDialog(
         title: 'Neuen Kreis erstellen',
-        labelText: 'Name (z. B. Familie, Partner:in, WG)',
+        labelText: 'Name (z. B. Familie, Partner*in, WG)',
         confirmLabel: 'Erstellen',
       ),
     );
