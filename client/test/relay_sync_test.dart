@@ -40,10 +40,16 @@ void main() {
 
       expect(controller.isRealtimeActive, isTrue);
 
-      // Simulate an incoming v2 signed envelope from a partner device
+      // Simulate an incoming v2 signed envelope from a registered partner device
       final partnerKeyManager =
           SecureKeyManager(storage: InMemorySecureStorage());
       final partnerKeys = await partnerKeyManager.getOrCreateDeviceKeyPair();
+      final partnerBundle = await partnerKeyManager.exportPublicKeyBundle(
+        userId: controller.session!.userId,
+        deviceId: 'partner-device-1',
+      );
+      await sharedBackend.publishKeyBundle(partnerBundle);
+
       final localBundle = controller.publicKeyBundle!;
       final cipher = X25519AesGcmCipherService();
       final incomingEnvelope = await cipher.encryptEnvelope(
@@ -231,6 +237,203 @@ void main() {
       final idB = await authB.initializeDevice();
       expect(idB.session.userId, isNot(equals(idA1.session.userId)));
       expect(idB.device.id, isNot(equals(idA1.device.id)));
+    });
+
+    test('rejects sending to unsigned peer PublicKeyBundle (no null-sig bypass)',
+        () async {
+      final backend = InMemoryBackendAdapter();
+      final aliceStorage = InMemorySecureStorage();
+      final aliceKm = SecureKeyManager(storage: aliceStorage);
+      final aliceAuth = AuthService(
+        backend: backend,
+        keyManager: aliceKm,
+        secureStorage: aliceStorage,
+      );
+      final alice = await aliceAuth.initializeDevice();
+      final circle = await backend.createCircle(localName: 'Strict-Sig-Kreis');
+
+      // Compromised relay strips signed_prekey_sig from Bob's bundle
+      final bobKm = SecureKeyManager(storage: InMemorySecureStorage());
+      final bobSigned = await bobKm.exportPublicKeyBundle(
+        userId: alice.session.userId,
+        deviceId: 'bob-unsigned-device',
+      );
+      final bobUnsigned = PublicKeyBundle(
+        userId: bobSigned.userId,
+        deviceId: bobSigned.deviceId,
+        identityPublicKeyBase64: bobSigned.identityPublicKeyBase64,
+        signedPreKeyBase64: bobSigned.signedPreKeyBase64,
+        signedPreKeySignatureBase64: null,
+        keyVersion: bobSigned.keyVersion,
+        updatedAt: bobSigned.updatedAt,
+      );
+      await backend.publishKeyBundle(bobUnsigned);
+
+      final syncService = RelaySyncService(
+        backend: backend,
+        keyManager: aliceKm,
+        cipherService: X25519AesGcmCipherService(),
+        localStore: InMemoryLocalWidgetStore(),
+        widgetBridge: NoopHomeWidgetBridge(),
+        peerTrustStore: InMemoryPeerTrustStore(),
+      );
+
+      await expectLater(
+        syncService.sendSketchToCircle(
+          circleId: circle.id,
+          senderDeviceId: alice.device.id,
+          payload: DecryptedPayload(
+            type: SketchPayloadType.textNote,
+            createdAt: DateTime.utc(2026, 7, 5),
+            caption: 'Darf nicht an unsigniertes Bundle gehen',
+          ),
+        ),
+        throwsA(isA<SignatureVerificationException>()),
+      );
+    });
+
+    test('syncCircle rejects envelopes from unknown or unsigned sender devices',
+        () async {
+      final backend = InMemoryBackendAdapter();
+      final aliceStorage = InMemorySecureStorage();
+      final aliceKm = SecureKeyManager(storage: aliceStorage);
+      final aliceAuth = AuthService(
+        backend: backend,
+        keyManager: aliceKm,
+        secureStorage: aliceStorage,
+      );
+      final alice = await aliceAuth.initializeDevice();
+      final circle = await backend.createCircle(localName: 'Auth-Check-Kreis');
+
+      final cipher = X25519AesGcmCipherService();
+
+      // 1. Unknown attacker device (no key bundle published in circle)
+      final attackerKm = SecureKeyManager(storage: InMemorySecureStorage());
+      final attackerKeys = await attackerKm.getOrCreateDeviceKeyPair();
+      final forgedEnvelope = await cipher.encryptEnvelope(
+        payload: DecryptedPayload(
+          type: SketchPayloadType.textNote,
+          createdAt: DateTime.utc(2026, 7, 6),
+          caption: 'Gefälschte Nachricht',
+        ),
+        circleId: circle.id,
+        senderDeviceId: 'unknown-attacker-device',
+        recipientDeviceId: alice.device.id,
+        recipientPublicKeyBase64: alice.bundle.signedPreKeyBase64,
+        senderKeyPair: attackerKeys,
+      );
+      await backend.sendEncryptedEnvelope(forgedEnvelope);
+
+      // 2. Peer device with unsigned key bundle
+      final unsignedKm = SecureKeyManager(storage: InMemorySecureStorage());
+      final unsignedKeys = await unsignedKm.getOrCreateDeviceKeyPair();
+      final unsignedBundle = PublicKeyBundle(
+        userId: alice.session.userId,
+        deviceId: 'peer-unsigned-dev',
+        identityPublicKeyBase64: unsignedKeys.identityPublicKeyBase64,
+        signedPreKeyBase64: unsignedKeys.preKeyPublicBase64,
+        signedPreKeySignatureBase64: null,
+        keyVersion: 1,
+        updatedAt: DateTime.utc(2026, 7, 6),
+      );
+      await backend.publishKeyBundle(unsignedBundle);
+
+      final unsignedEnvelope = await cipher.encryptEnvelope(
+        payload: DecryptedPayload(
+          type: SketchPayloadType.textNote,
+          createdAt: DateTime.utc(2026, 7, 6, 1),
+          caption: 'Unsigniertes Bundle',
+        ),
+        circleId: circle.id,
+        senderDeviceId: 'peer-unsigned-dev',
+        recipientDeviceId: alice.device.id,
+        recipientPublicKeyBase64: alice.bundle.signedPreKeyBase64,
+        senderKeyPair: unsignedKeys,
+      );
+      await backend.sendEncryptedEnvelope(unsignedEnvelope);
+
+      final syncService = RelaySyncService(
+        backend: backend,
+        keyManager: aliceKm,
+        cipherService: cipher,
+        localStore: InMemoryLocalWidgetStore(),
+        widgetBridge: NoopHomeWidgetBridge(),
+        peerTrustStore: InMemoryPeerTrustStore(),
+      );
+
+      final report = await syncService.syncCircle(
+        circleId: circle.id,
+        localDeviceId: alice.device.id,
+      );
+      expect(report.fetchedEnvelopes, equals(2));
+      expect(report.decryptedCount, equals(0));
+      expect(report.skippedCount, equals(2));
+      expect(await syncService.loadValidLocalMessages(), isEmpty);
+    });
+
+    test('syncCircle rejects blobPointer with mismatched storagePath',
+        () async {
+      final backend = InMemoryBackendAdapter();
+      final aliceStorage = InMemorySecureStorage();
+      final aliceKm = SecureKeyManager(storage: aliceStorage);
+      final aliceAuth = AuthService(
+        backend: backend,
+        keyManager: aliceKm,
+        secureStorage: aliceStorage,
+      );
+      final alice = await aliceAuth.initializeDevice();
+      final aliceKeys = await aliceKm.loadDeviceKeyPair();
+      final circle = await backend.createCircle(localName: 'Blob-Path-Kreis');
+
+      final cipher = X25519AesGcmCipherService();
+      final innerPayload = DecryptedPayload(
+        type: SketchPayloadType.textNote,
+        createdAt: DateTime.utc(2026, 7, 7),
+        caption: 'Innerer Blob',
+      );
+      final otherPath = '${circle.id}/22222222-2222-2222-2222-222222222222.bin';
+      final encBlob = await cipher.encryptBlob(
+        plaintextBytes: innerPayload.toUtf8Bytes(),
+        circleId: circle.id,
+        storagePath: otherPath,
+      );
+      await backend.uploadEncryptedBlob(
+        circleId: circle.id,
+        messageId: '22222222-2222-2222-2222-222222222222',
+        encryptedBytes: encBlob.ciphertextBytes,
+      );
+
+      // Outer signed envelope claims a DIFFERENT storagePath than inner blobReference
+      final mismatchedEnvelope = await cipher.encryptEnvelope(
+        payload: DecryptedPayload(
+          type: SketchPayloadType.blobPointer,
+          createdAt: DateTime.utc(2026, 7, 7),
+          blobReference: encBlob.reference,
+        ),
+        circleId: circle.id,
+        senderDeviceId: alice.device.id,
+        recipientDeviceId: alice.device.id,
+        recipientPublicKeyBase64: alice.bundle.signedPreKeyBase64,
+        senderKeyPair: aliceKeys,
+        storagePath: '${circle.id}/11111111-1111-1111-1111-111111111111.bin',
+      );
+      await backend.sendEncryptedEnvelope(mismatchedEnvelope);
+
+      final syncService = RelaySyncService(
+        backend: backend,
+        keyManager: aliceKm,
+        cipherService: cipher,
+        localStore: InMemoryLocalWidgetStore(),
+        widgetBridge: NoopHomeWidgetBridge(),
+        peerTrustStore: InMemoryPeerTrustStore(),
+      );
+
+      final report = await syncService.syncCircle(
+        circleId: circle.id,
+        localDeviceId: alice.device.id,
+      );
+      expect(report.decryptedCount, equals(0));
+      expect(report.skippedCount, equals(1));
     });
   });
 }

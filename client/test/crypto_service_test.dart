@@ -65,6 +65,18 @@ void main() {
         updatedAt: bundle.updatedAt,
       );
       expect(await aliceKeyManager.verifyPublicKeyBundle(tampered), isFalse);
+
+      // Missing (null) signature must also be rejected
+      final unsigned = PublicKeyBundle(
+        userId: bundle.userId,
+        deviceId: bundle.deviceId,
+        identityPublicKeyBase64: bundle.identityPublicKeyBase64,
+        signedPreKeyBase64: bundle.signedPreKeyBase64,
+        signedPreKeySignatureBase64: null,
+        keyVersion: bundle.keyVersion,
+        updatedAt: bundle.updatedAt,
+      );
+      expect(await aliceKeyManager.verifyPublicKeyBundle(unsigned), isFalse);
     });
 
     test('encrypts and signs v2 envelope and verifies sender identity on decrypt',
@@ -126,6 +138,47 @@ void main() {
         ),
         throwsA(isA<SignatureVerificationException>()),
       );
+
+      // Omitting expectedSenderIdentityPublicKeyBase64 must also be rejected on v2
+      expect(
+        () => cipherService.decryptEnvelope(
+          envelope: envelope,
+          recipientKeyPair: bobKeys,
+        ),
+        throwsA(isA<SignatureVerificationException>()),
+      );
+    });
+
+    test('rejects legacy v1 envelopes by default to prevent downgrade attacks',
+        () async {
+      final bobKeys = await bobKeyManager.getOrCreateDeviceKeyPair();
+      final legacyV1Envelope = EncryptedEnvelope(
+        id: '11111111-1111-1111-1111-111111111111',
+        circleId: 'circle-1',
+        senderDeviceId: 'alice-dev',
+        recipientDeviceId: 'bob-dev',
+        envelopeVersion: EncryptedEnvelope.legacyVersion,
+        nonceBase64: base64Encode(List<int>.filled(12, 1)),
+        ciphertextBase64: base64Encode(
+          utf8.encode(
+            jsonEncode(<String, String>{
+              'epk': base64Encode(List<int>.filled(32, 2)),
+              'ct': base64Encode(List<int>.filled(16, 3)),
+              'mac': base64Encode(List<int>.filled(16, 4)),
+            }),
+          ),
+        ),
+        expiresAt: DateTime.utc(2026, 3, 22),
+        createdAt: DateTime.utc(2026, 3, 15),
+      );
+
+      expect(
+        () => cipherService.decryptEnvelope(
+          envelope: legacyV1Envelope,
+          recipientKeyPair: bobKeys,
+        ),
+        throwsA(isA<EnvelopeFormatException>()),
+      );
     });
 
     test('fails decryption with wrong recipient private key', () async {
@@ -149,6 +202,7 @@ void main() {
         () => cipherService.decryptEnvelope(
           envelope: envelope,
           recipientKeyPair: aliceKeys,
+          expectedSenderIdentityPublicKeyBase64: aliceKeys.identityPublicKeyBase64,
         ),
         throwsA(isA<DecryptionFailedException>()),
       );
@@ -187,6 +241,7 @@ void main() {
         () => cipherService.decryptEnvelope(
           envelope: tampered,
           recipientKeyPair: bobKeys,
+          expectedSenderIdentityPublicKeyBase64: aliceKeys.identityPublicKeyBase64,
         ),
         throwsA(isA<SignatureVerificationException>()),
       );
@@ -232,6 +287,7 @@ void main() {
         () => cipherService.decryptEnvelope(
           envelope: tampered,
           recipientKeyPair: bobKeys,
+          expectedSenderIdentityPublicKeyBase64: aliceKeys.identityPublicKeyBase64,
         ),
         throwsA(isA<SignatureVerificationException>()),
       );

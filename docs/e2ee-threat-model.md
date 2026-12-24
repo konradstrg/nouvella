@@ -15,10 +15,10 @@
 
 - **Zeichnungsdaten (Stroke-JSON & PNG-Exports):** Verlassen das Sender-Gerät ausschließlich als AEAD-verschlüsselter Ciphertext (inline oder als verschlüsselter Storage-Blob).
 - **Kurznachrichten / Captions:** Werden zusammen mit den Zeichen-Daten im selben verschlüsselten Payload gekapselt.
-- **Absender-Authentifizierung (v2):** Selbst ein kompromittierter Relay-Server kann kein gültiges v2-Envelope unter fremder `sender_device_id` fälschen oder einen fremden X25519-Prekey ohne gültige Ed25519-Signatur unterschieben.
+- **Absender-Authentifizierung (v2):** Selbst ein kompromittierter Relay-Server kann kein gültiges v2-Envelope unter fremder `sender_device_id` fälschen, einen fremden X25519-Prekey ohne gültige Ed25519-Signatur unterschieben oder auf unsignierte v1-Envelopes downgraden (`allowLegacyV1 = false`, verpflichtende Prekey-Signatur- und Known-Sender-Prüfung).
 - **Unerwartete Schlüsselwechsel (TOFU):** Ändert sich der Ed25519-Identitätsschlüssel eines bekannten Geräts (Neuinstallation oder MITM-Angriff), schlägt der Client sichtbar Alarm und verlangt eine manuelle Bestätigung nach Fingerprint-Vergleich.
 - **Private Schlüssel:** Werden lokal im Plattform-Keystore (`iOS Keychain` / `Android Keystore`) erzeugt und gespeichert; bei Prekey-Rotation bleibt der langfristige Ed25519-Identitätsschlüssel stabil.
-- **Storage-Blobs (`encrypted-blobs`):** Größere Payloads (> 48 KiB) werden mit einem zufälligen 256-Bit-AES-GCM-Key + AAD (`blob|v2|<circle_id>|<storage_path>`) verschlüsselt; der Blob-Key selbst liegt ausschließlich im E2EE-Envelope.
+- **Storage-Blobs (`encrypted-blobs`):** Größere Payloads (> 48 KiB) werden mit einem zufälligen 256-Bit-AES-GCM-Key + AAD (`blob|v2|<circle_id>|<storage_path>`) verschlüsselt; der Blob-Key selbst liegt ausschließlich im E2EE-Envelope, und `storage_path` muss exakt mit dem signierten äußeren Envelope und dem Zielkreis übereinstimmen (`upsert: false`).
 
 ---
 
@@ -39,5 +39,5 @@
 
 1. **Post-Compromise Forward Secrecy (Ratcheting):** Wird der aktuelle X25519-Prekey des Empfängers gestohlen, können zuvor mitgeschnittene v2-Envelopes bis zur nächsten Prekey-Rotation entschlüsselt werden. Manuelle Prekey-Rotation ist bereits implementiert; für maximale Forward Secrecy perspektivisch Übergang zu **Double Ratchet** / **MLS (RFC 9420)**.
 2. **Pure-Dart-Speicherverwaltung (`package:cryptography`):** Dart-GC garantiert kein sicheres Überschreiben (Zeroization) von Schlüssel-Bytes im RAM. Für ein formelles Audit Evaluierung von `flutter_rust_bridge` + `libsodium` / `openmls`.
-3. **Legacy-v1-Fallback:** `decryptEnvelope` akzeptiert derzeit optional noch v1-Envelopes (`allowLegacyV1 = true`), um bestehende Test-Nachrichten nicht zu brechen; vor einem produktiven 1.0-Release sollte `allowLegacyV1` auf `false` gestellt werden.
-4. **Unabhängiges externes Audit:** Kryptografie, Supabase-RLS-Policies und Invite-RPCs müssen vor produktivem Vertrauen unabhängig geprüft werden.
+3. **Prekey-Rotation & Key-Scoping:** Manuelle Prekey-Rotation ist implementiert, überschreibt aber aktuell den vorherigen X25519-Prekey sofort (geplant: Grace-Period für In-Flight-Nachrichten sowie Key-Scoping pro Server/User).
+4. **Unabhängiges externes Audit:** Kryptografie, Supabase-RLS-Policies (inkl. `device_in_circle`-Helper in `20260101000004_security_hardening.sql`), Edge Functions und Invite-RPCs müssen vor produktivem Vertrauen unabhängig geprüft werden.
