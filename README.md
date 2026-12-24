@@ -1,80 +1,39 @@
 # Nouvella
 
-Eine **100 % Open-Source**, Ende-zu-Ende-verschlüsselte (E2EE) Flutter-App, mit der Freunde, Familien und Paare Zeichnungen und Kurznachrichten direkt auf die Home-Screen-Widgets anderer Geräte senden können – ohne Feature-Paywalls und vollständig selbst hostbar.
+Open-Source, Ende-zu-Ende-verschlüsselte Flutter-App, um Zeichnungen und kurze Botschaften direkt auf die Home-Screen-Widgets von Freund\*innen, Familie und Partner\*innen zu schicken – ohne Paywalls und zu 100 % selbst hostbar.
 
-> **Wichtiger Hinweis zu KI-Unterstützung & Sicherheitsstatus**
->
-> Das Grundgerüst dieses Repositories (Architektur, Flutter-Scaffold, Supabase-Migrationen, RLS-Policies, Edge-Function-Stubs und Dokumentation) wurde **mit KI-Unterstützung erstellt**.
-> - Sämtlicher Code muss vor produktivem Einsatz **manuell geprüft**, auf **Lizenz- und Urheberrechtskonformität** kontrolliert und getestet werden.
-> - Sicherheitskritische Komponenten (**E2EE-Kryptografie, Schlüsselverwaltung, Supabase-RLS-Policies und Auth-Flows**) sind ein **Prototyp** und benötigen vor realem Vertrauensanspruch ein **unabhängiges Sicherheits-Audit**.
-> - Weitere Details stehen in [SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md) und [docs/e2ee-threat-model.md](docs/e2ee-threat-model.md).
+## Features
 
-## Leitprinzipien
-
-- **Kein Feature-Tiering / keine Paywall für Kernfunktionen:** E2EE, Kreise (Paare, Familie, Freunde), Zeichnen und Self-Hosting stehen allen uneingeschränkt offen.
-- **E2EE-by-Design:** Der Relay-Server speichert ausschließlich Ciphertexte, Nonces/IVs, TTL-Zeitstempel und minimale Routing-Metadaten. Klartext-Zeichnungen/Notizen und Kreis-Schlüssel verlassen niemals das Gerät.
-- **100 % Self-Hostbar:** Das komplette Supabase-Backend (Schema, RLS, privater Storage-Bucket, Edge Functions) liegt direkt in [`supabase/`](supabase/) und lässt sich reproduzierbar per Supabase CLI / Docker starten. In der App lässt sich jederzeit eine eigene `serverUrl` + `anonKey` eintragen.
-
-## Repository-Struktur
-
-```text
-.
-├── README.md
-├── CONTRIBUTING.md
-├── SECURITY.md
-├── SELF_HOSTING.md
-├── client/                     # Flutter-App (iOS + Android, Paketname: nouvella)
-│   ├── pubspec.yaml
-│   ├── lib/
-│   │   ├── main.dart
-│   │   ├── app/                # App-Shell & State-Controller
-│   │   ├── core/               # ServerConfig (Default/Custom) & SecureStorage
-│   │   ├── features/
-│   │   │   ├── auth/           # Anonym/Pseudonym + Device-Registrierung
-│   │   │   ├── circles/        # Paare, Familie, Freunde
-│   │   │   ├── canvas/         # CustomPainter Stroke-Engine + JSON/PNG-Export
-│   │   │   ├── e2ee/           # CircleKeyStore, CipherService (AES-256-GCM pro Kreis)
-│   │   │   ├── widgets_sync/   # BackendAdapter, SupabaseAdapter, RelaySync, home_widget
-│   │   │   └── settings/       # Server-Setup & Einstellungen (URL / Anon Key)
-│   │   └── shared/
-│   ├── test/                   # Unit- & Widget-Tests
-│   ├── ios/Runner/             # WidgetKit & App-Group-Gerüst + Guide
-│   └── android/app/src/main/   # AppWidget/Glance-Gerüst + Guide
-├── supabase/                   # Self-hostbares Backend (auf gleicher Ebene wie client/)
-│   ├── config.toml
-│   ├── seed.sql
-│   ├── migrations/
-│   └── functions/              # push-notify & cleanup-expired (Deno/TypeScript)
-└── docs/
-    ├── architecture.md
-    └── e2ee-threat-model.md
-```
+- **Zeichnen & Botschaften:** Schlichte Zeichenfläche mit 16 Farben, Strichstärke, Radiergummi, Rückgängig/Wiederholen und optionaler Nachricht.
+- **Home-Screen-Widgets:** Automatische Hintergrund-Synchronisation für Android (AppWidget) & iOS (WidgetKit-Vorlage), inkl. automatischem Darkmode.
+- **Kreise & Einladungen:** Private Gruppen mit lokalen Namen und kurzlebigen Einladungs-Codes.
+- **Ende-zu-Ende-verschlüsselt:** AES-256-GCM mit lokalem Kreis-Schlüssel – der Server sieht weder Skizzen noch Nachrichten im Klartext.
+- **Self-Hosting First:** Komplettes Supabase-Backend (Schema, RLS, Storage, Edge Functions) direkt im Repository unter [`supabase/`](supabase/).
 
 ## Schnellstart
-
-### 1. Flutter Client starten
 
 ```bash
 cd client
 flutter pub get
-flutter test
 flutter run
 ```
 
-Beim ersten Start gibst du deine Supabase Project API URL und den Publishable / Anon Key ein.
+Beim ersten Start gibst du deine Supabase **Project API URL** und deinen **Publishable / Anon Key** ein. Wie du dein eigenes Backend aufsetzt, steht im [Self-Hosting Guide](SELF_HOSTING.md).
 
-### 2. Eigenes Supabase-Backend lokal starten
+## Struktur
 
-Eine vollständige Schritt-für-Schritt-Anleitung (inkl. Migrationen, APNs/FCM-Secrets und Custom-URL-Anbindung in der App) findest du in [SELF_HOSTING.md](SELF_HOSTING.md).
+- [`client/`](client/) – Flutter-App (Android, iOS, Web)
+- [`supabase/`](supabase/) – Datenbank-Migrationen, RLS-Policies & Edge Functions
+- [`docs/`](docs/) – Architektur & E2EE-Modell
 
-## Weiterführende Dokumentation
+## Dokumentation
 
-- [docs/architecture.md](docs/architecture.md) – Systemarchitektur, Datenflüsse & Widget-Bridge
-- [docs/e2ee-threat-model.md](docs/e2ee-threat-model.md) – Bedrohungsmodell: Was E2EE schützt und was **nicht**
-- [SELF_HOSTING.md](SELF_HOSTING.md) – Eigenbetrieb mit Supabase CLI / Docker
-- [SECURITY.md](SECURITY.md) – Sicherheitsstatus, Audit-Checkliste & Schwachstellenmeldung
-- [CONTRIBUTING.md](CONTRIBUTING.md) – Mitwirken, KI-Richtlinien & Hosting-Plattform-Hinweise
+- [Self-Hosting Guide](SELF_HOSTING.md)
+- [Architektur](docs/architecture.md)
+- [E2EE-Modell](docs/e2ee-threat-model.md)
+- [Security Policy](SECURITY.md)
+- [Contributing](CONTRIBUTING.md)
 
 ## Lizenz
 
-Dieses Projekt steht unter der **Mozilla Public License 2.0 (MPL-2.0)** – Details siehe [LICENSE](LICENSE).
+Veröffentlicht unter der **Mozilla Public License 2.0 (MPL-2.0)** – siehe [LICENSE](LICENSE).

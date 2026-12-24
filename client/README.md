@@ -1,8 +1,8 @@
 # Nouvella – Flutter Client
 
-Open-Source, E2EE-verschlüsselter Flutter-Client für Android, iOS und Web zum Teilen von Skizzen und Kurznachrichten direkt auf Home-Screen-Widgets.
+Flutter-Client (Android, iOS, Web) für **Nouvella**.
 
-## Schnellstart
+## Entwicklung
 
 ```bash
 flutter pub get
@@ -11,11 +11,8 @@ flutter test
 flutter run
 ```
 
-## Architektur & Dokumentation
+## Guides & Docs
 
-- Projektüberblick & Leitprinzipien: [../README.md](../README.md)
-- Systemarchitektur: [../docs/architecture.md](../docs/architecture.md)
-- E2EE-Bedrohungsmodell: [../docs/e2ee-threat-model.md](../docs/e2ee-threat-model.md)
-- Self-Hosting-Anleitung: [../SELF_HOSTING.md](../SELF_HOSTING.md)
-- Android Home-Widget: [android/app/src/main/ANDROID_WIDGET_GUIDE.md](android/app/src/main/ANDROID_WIDGET_GUIDE.md)
-- iOS WidgetKit Guide: [ios/Runner/WIDGETKIT_GUIDE.md](ios/Runner/WIDGETKIT_GUIDE.md)
+- [Projekt-README](../README.md) · [Self-Hosting](../SELF_HOSTING.md)
+- [Architektur](../docs/architecture.md) · [E2EE-Modell](../docs/e2ee-threat-model.md)
+- [Android Widget Guide](android/app/src/main/ANDROID_WIDGET_GUIDE.md) · [iOS WidgetKit Guide](ios/Runner/WIDGETKIT_GUIDE.md)
