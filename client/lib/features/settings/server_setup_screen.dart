@@ -53,9 +53,8 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           SectionCard(
-            title: 'Mit deiner Supabase-Instanz verbinden',
-            subtitle:
-                '100 % Self-Hosting-First – deine Daten bleiben auf deinem Server',
+            title: 'Mit deinem Server verbinden',
+            subtitle: 'Verbinde dich mit deiner eigenen Supabase-Instanz',
             child: ServerConfigForm(
               controller: widget.controller,
               urlController: _urlController,

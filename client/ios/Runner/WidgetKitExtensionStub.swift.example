@@ -35,7 +35,7 @@ struct SketchTimelineProvider: TimelineProvider {
     func placeholder(in context: Context) -> SketchEntry {
         SketchEntry(
             date: Date(),
-            caption: "Verschlüsselte Skizze",
+            caption: "Skizze",
             imageData: nil,
             imagePath: nil
         )

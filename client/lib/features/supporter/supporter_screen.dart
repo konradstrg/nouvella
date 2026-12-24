@@ -102,16 +102,14 @@ class _SupporterScreenState extends State<SupporterScreen> {
               children: [
                 SectionCard(
                   title: '100 % Open Source – keine Paywalls',
-                  subtitle: 'Freiwillige Unterstützung ohne Feature-Locks',
+                  subtitle: 'Freiwillige Unterstützung',
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'E2EE-Verschlüsselung, Kreise (Paare, Familie, Freunde), '
-                        'Zeichnen und Self-Hosting stehen allen dauerhaft kostenlos offen. '
-                        'Ein Supporter-Abo schaltet keine gesperrten Kernfunktionen frei, '
-                        'sondern hilft beim Betrieb der öffentlichen Relay-Instanz, '
-                        'Store-Gebühren und unabhängigen Sicherheits-Audits.',
+                        'Alle Funktionen wie Zeichnen, Kreise und Widgets sind '
+                        'dauerhaft kostenlos. Ein freiwilliges Supporter-Abo '
+                        'hilft beim Betrieb und der Weiterentwicklung der App.',
                         style: theme.textTheme.bodyMedium,
                       ),
                       const SizedBox(height: 12),
@@ -123,13 +121,6 @@ class _SupporterScreenState extends State<SupporterScreen> {
                           size: 18,
                         ),
                         label: Text(_status?.activeTier.title ?? 'Kein Abo aktiv'),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Provider: ${_status?.providerLabel ?? '-'}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
                       ),
                     ],
                   ),

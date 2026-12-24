@@ -1,7 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nouvella/app/app_controller.dart';
-import 'package:nouvella/core/utils/format_helpers.dart';
 import 'package:nouvella/features/circles/circle_models.dart';
 import 'package:nouvella/shared/widgets/section_card.dart';
 
@@ -15,8 +14,7 @@ class CirclesScreen extends StatelessWidget {
       context: context,
       builder: (_) => const _TextInputDialog(
         title: 'Neuen Kreis erstellen',
-        labelText: 'Lokaler Name (z. B. Familie, Partner:in, WG)',
-        helperText: 'Wird lokal gehalten – der Server sieht nur eine UUID.',
+        labelText: 'Name (z. B. Familie, Partner:in, WG)',
         confirmLabel: 'Erstellen',
       ),
     );
@@ -40,15 +38,13 @@ class CirclesScreen extends StatelessWidget {
       await showDialog<void>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Einladungs-Token (24 h gültig)'),
+          title: const Text('Einladung (24 h gültig)'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Teile diesen Token per Messenger oder persönlich. '
-                'Er enthält den Einladungscode und den lokalen AES-256-Kreisschlüssel '
-                '(der Server sieht keinen von beiden):',
+                'Teile diesen Einladungscode mit deinen Kontakten, damit sie dem Kreis beitreten können:',
               ),
               const SizedBox(height: 12),
               SelectableText(
@@ -65,7 +61,7 @@ class CirclesScreen extends StatelessWidget {
                 await Clipboard.setData(ClipboardData(text: token));
                 if (!context.mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Einladungs-Token kopiert.')),
+                  const SnackBar(content: Text('Einladung kopiert.')),
                 );
               },
               icon: const Icon(Icons.copy),
@@ -90,10 +86,9 @@ class CirclesScreen extends StatelessWidget {
     final rawToken = await showDialog<String>(
       context: context,
       builder: (_) => const _TextInputDialog(
-        title: 'Kreis per Token beitreten',
-        labelText: 'Einladungs-Token',
-        hintText: 'ABCD-EFGH-JKLM#...',
-        helperText: 'Enthält Einladungscode und lokalen Kreis-Schlüssel.',
+        title: 'Kreis beitreten',
+        labelText: 'Einladungscode',
+        hintText: 'Einladungscode einfügen',
         confirmLabel: 'Beitreten',
         textCapitalization: TextCapitalization.none,
       ),
@@ -122,9 +117,7 @@ class CirclesScreen extends StatelessWidget {
       context: context,
       builder: (_) => _TextInputDialog(
         title: 'Kreis umbenennen',
-        labelText: 'Neuer lokaler Name',
-        helperText:
-            'Wird nur lokal gespeichert – der Server sieht keinen Klartext.',
+        labelText: 'Neuer Name',
         confirmLabel: 'Speichern',
         initialValue: circle.localName,
       ),
@@ -144,7 +137,7 @@ class CirclesScreen extends StatelessWidget {
         title: Text(isOwner ? 'Kreis löschen?' : 'Kreis verlassen?'),
         content: Text(
           isOwner
-              ? '„${circle.localName}“ wird für alle Mitglieder dauerhaft vom Server gelöscht.'
+              ? '„${circle.localName}“ wird für alle Mitglieder dauerhaft gelöscht.'
               : 'Du verlässt „${circle.localName}“ und erhältst keine weiteren Skizzen daraus.',
         ),
         actions: [
@@ -186,9 +179,8 @@ class CirclesScreen extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           children: [
             SectionCard(
-              title: 'Kreise (Paare, Familie, Freunde)',
-              subtitle:
-                  'AES-256-GCM pro Kreis – der Server sieht nur verschlüsselte Daten',
+              title: 'Deine Kreise',
+              subtitle: 'Paare, Familie & Freunde',
               trailing: FilledButton.tonalIcon(
                 onPressed: () => _showCreateCircleDialog(context),
                 icon: const Icon(Icons.add),
@@ -196,7 +188,7 @@ class CirclesScreen extends StatelessWidget {
               ),
               child: circles.isEmpty
                   ? const Text(
-                      'Noch keine Kreise vorhanden. Erstelle einen neuen Kreis oder tritt per Token bei.',
+                      'Noch keine Kreise vorhanden. Erstelle einen neuen Kreis oder tritt per Einladung bei.',
                     )
                   : Column(
                       children: [
@@ -210,7 +202,7 @@ class CirclesScreen extends StatelessWidget {
                             ),
                             title: Text(circle.localName),
                             subtitle: Text(
-                              '${circle.members.length} Mitglied(er) • ID: ${shortId(circle.id)}',
+                              '${circle.members.length} ${circle.members.length == 1 ? 'Mitglied' : 'Mitglieder'}',
                             ),
                             trailing: PopupMenuButton<String>(
                               tooltip: 'Kreis-Optionen',
@@ -233,7 +225,7 @@ class CirclesScreen extends StatelessWidget {
                                 return <PopupMenuEntry<String>>[
                                   const PopupMenuItem<String>(
                                     value: 'rename',
-                                    child: Text('Umbenennen (lokal)'),
+                                    child: Text('Umbenennen'),
                                   ),
                                   PopupMenuItem<String>(
                                     value: 'remove',
@@ -254,7 +246,7 @@ class CirclesScreen extends StatelessWidget {
             SectionCard(
               title: 'Einladungen',
               subtitle: selectedCircle == null
-                  ? 'Wähle einen Kreis oder tritt per Token bei'
+                  ? 'Wähle einen Kreis oder tritt per Einladung bei'
                   : 'Aktiver Kreis: ${selectedCircle.localName}',
               child: Wrap(
                 spacing: 8,
@@ -272,16 +264,9 @@ class CirclesScreen extends StatelessWidget {
                         ? null
                         : () => _showJoinByInviteDialog(context),
                     icon: const Icon(Icons.group_add_outlined),
-                    label: const Text('Per Token beitreten'),
+                    label: const Text('Per Code beitreten'),
                   ),
                 ],
-              ),
-            ),
-            SectionCard(
-              title: 'Mein Gerät',
-              subtitle: 'Anonyme Geräte-ID für deinen Relay-Server',
-              child: SelectableText(
-                'Device-ID: ${controller.device?.id ?? '-'}',
               ),
             ),
           ],
@@ -300,7 +285,6 @@ class _TextInputDialog extends StatefulWidget {
     required this.confirmLabel,
     this.initialValue = '',
     this.hintText,
-    this.helperText,
     this.textCapitalization = TextCapitalization.sentences,
   });
 
@@ -309,7 +293,6 @@ class _TextInputDialog extends StatefulWidget {
   final String confirmLabel;
   final String initialValue;
   final String? hintText;
-  final String? helperText;
   final TextCapitalization textCapitalization;
 
   @override
@@ -347,7 +330,6 @@ class _TextInputDialogState extends State<_TextInputDialog> {
         decoration: InputDecoration(
           labelText: widget.labelText,
           hintText: widget.hintText,
-          helperText: widget.helperText,
           border: const OutlineInputBorder(),
         ),
       ),

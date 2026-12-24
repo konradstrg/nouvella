@@ -23,89 +23,69 @@ class SyncInboxScreen extends StatelessWidget {
       listenable: controller,
       builder: (context, _) {
         final messages = controller.inboxMessages;
-        final report = controller.lastSyncReport;
 
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
             SectionCard(
-              title: 'Widget-Sync & TTL-Bereinigung',
-              subtitle:
-                  'Holt verschlüsselte Envelopes ab, entschlüsselt lokal und aktualisiert das Home-Widget',
+              title: 'Home-Screen-Widget',
+              subtitle: 'Synchronisiert neue Skizzen und aktualisiert dein Widget',
               trailing: controller.isRealtimeActive
                   ? const Chip(
                       avatar: Icon(Icons.bolt, size: 16),
-                      label: Text('Live-Sync'),
+                      label: Text('Live'),
                     )
                   : null,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
                 children: [
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      FilledButton.icon(
-                        onPressed: controller.isBusy
-                            ? null
-                            : () => controller.syncSelectedCircle(),
-                        icon: const Icon(Icons.sync),
-                        label: const Text('Jetzt synchronisieren'),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: () async {
-                          final pruned =
-                              await controller.pruneExpiredMessages();
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content:
-                                  Text('$pruned abgelaufene Einträge entfernt.'),
-                            ),
-                          );
-                        },
-                        icon: const Icon(Icons.cleaning_services_outlined),
-                        label: const Text('TTL prüfen'),
-                      ),
-                      if (isAndroid)
-                        FilledButton.tonalIcon(
-                          onPressed: () async {
-                            final pinned =
-                                await controller.requestPinHomeWidget();
-                            if (!context.mounted) return;
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  pinned
-                                      ? 'Widget-Anfrage an deinen Launcher gesendet.'
-                                      : 'Bitte füge „WidgetSketch“ manuell über den Home-Screen hinzu.',
-                                ),
-                              ),
-                            );
-                          },
-                          icon: const Icon(Icons.add_to_home_screen),
-                          label: const Text('Auf Home-Screen legen'),
-                        ),
-                    ],
+                  FilledButton.icon(
+                    onPressed: controller.isBusy
+                        ? null
+                        : () => controller.syncSelectedCircle(),
+                    icon: const Icon(Icons.sync),
+                    label: const Text('Aktualisieren'),
                   ),
-                  if (report != null) ...[
-                    const SizedBox(height: 12),
-                    Text(
-                      'Letzter Sync: ${report.fetchedEnvelopes} geholt, '
-                      '${report.decryptedCount} neu entschlüsselt, '
-                      '${report.prunedExpiredCount} abgelaufen entfernt, '
-                      'Widget aktualisiert: ${report.widgetUpdated ? 'ja' : 'nein'}.',
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final pruned = await controller.pruneExpiredMessages();
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('$pruned abgelaufene Skizzen entfernt.'),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.cleaning_services_outlined),
+                    label: const Text('Aufräumen'),
+                  ),
+                  if (isAndroid)
+                    FilledButton.tonalIcon(
+                      onPressed: () async {
+                        final pinned = await controller.requestPinHomeWidget();
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              pinned
+                                  ? 'Widget-Anfrage an deinen Launcher gesendet.'
+                                  : 'Bitte füge „WidgetSketch“ manuell über den Home-Screen hinzu.',
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.add_to_home_screen),
+                      label: const Text('Auf Home-Screen legen'),
                     ),
-                  ],
                 ],
               ),
             ),
             if (messages.isEmpty)
               const SectionCard(
-                title: 'Noch keine empfangenen Skizzen',
+                title: 'Noch keine Skizzen',
                 child: Text(
-                  'Zeichne im Tab „Zeichnen“ eine Skizze und sende sie an deinen Kreis, '
-                  'um die lokale E2EE-Pipeline und Widget-Vorschau direkt zu testen.',
+                  'Zeichne im Tab „Zeichnen“ eine Skizze und sende sie an deinen Kreis.',
                 ),
               )
             else
@@ -206,8 +186,8 @@ class _InboxMessageCardState extends State<_InboxMessageCard> {
     }
 
     return SectionCard(
-      title: msg.payload.caption ?? 'Verschlüsselte Skizze',
-      subtitle: 'Gültig bis ${formatCompactLocalDateTime(msg.expiresAt)}',
+      title: msg.payload.caption ?? 'Skizze',
+      subtitle: 'Sichtbar bis ${formatCompactLocalDateTime(msg.expiresAt)}',
       child: content,
     );
   }

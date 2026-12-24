@@ -16,13 +16,13 @@ enum SupporterTier {
     id: 'supporter_coffee_monthly',
     title: 'Community Supporter',
     priceLabel: '2,99 € / Monat (Beispiel)',
-    description: 'Hilft beim Betrieb der öffentlichen Relay-Instanz und Store-Gebühren.',
+    description: 'Hilft beim Betrieb und den Store-Gebühren der App.',
   ),
   hostingSupporter(
     id: 'supporter_hosting_yearly',
-    title: 'Audit & Hosting Supporter',
+    title: 'Projekt Supporter',
     priceLabel: '24,99 € / Jahr (Beispiel)',
-    description: 'Unterstützt Open-Source-Entwicklung und unabhängige Sicherheits-Audits.',
+    description: 'Unterstützt die langfristige Open-Source-Weiterentwicklung.',
   );
 
   const SupporterTier({

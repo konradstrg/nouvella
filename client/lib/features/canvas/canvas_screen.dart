@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nouvella/app/app_controller.dart';
-import 'package:nouvella/features/canvas/canvas_export.dart';
 import 'package:nouvella/features/canvas/drawing_canvas.dart';
 import 'package:nouvella/features/canvas/stroke_models.dart';
 import 'package:nouvella/features/e2ee/encrypted_envelope.dart';
@@ -28,8 +27,6 @@ class _CanvasScreenState extends State<CanvasScreen> {
   Color _selectedColor = _palette.first;
   double _strokeWidth = 5.0;
   final TextEditingController _captionController = TextEditingController();
-  final CanvasExporter _exporter = const CanvasExporter();
-  String? _pipelineTestSummary;
   bool _isDrawing = false;
 
   @override
@@ -55,63 +52,6 @@ class _CanvasScreenState extends State<CanvasScreen> {
   DrawingDocument _buildDocument() =>
       _canvasController.toDocument(caption: _captionController.text);
 
-  void _clear() {
-    _canvasController.clear();
-    if (_pipelineTestSummary != null) {
-      setState(() => _pipelineTestSummary = null);
-    }
-  }
-
-  Future<void> _runLocalE2eeRoundtripTest() async {
-    final doc = _buildDocument();
-    if (doc.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Zeichne zuerst etwas oder gib eine Notiz ein.'),
-        ),
-      );
-      return;
-    }
-
-    try {
-      final exported = await _exporter.exportAll(doc, width: 320, height: 320);
-      final circleId = widget.controller.selectedCircleId ?? 'local-self-test';
-      final circleKey =
-          await widget.controller.circleKeyStore.getOrCreateKey(circleId);
-      final payload = DecryptedPayload(
-        type: SketchPayloadType.vectorSketch,
-        createdAt: DateTime.now().toUtc(),
-        caption: doc.caption,
-        strokeDocumentJson: doc.toJson(),
-      );
-
-      final envelope = await widget.controller.cipherService.encryptEnvelope(
-        payload: payload,
-        circleId: circleId,
-        senderDeviceId: widget.controller.device?.id ?? 'local-device',
-        circleKeyBytes: circleKey,
-      );
-
-      final decrypted = await widget.controller.cipherService.decryptEnvelope(
-        envelope: envelope,
-        circleKeyBytes: circleKey,
-      );
-
-      if (!mounted) return;
-      setState(() {
-        _pipelineTestSummary =
-            'E2EE-Selbsttest OK: Stroke-JSON ${exported.strokeJsonBytes.length} B, '
-            'PNG ${exported.pngBytes.length} B, Ciphertext ${envelope.ciphertextBase64.length} Zeichen, '
-            'entschlüsselte Striche: ${(decrypted.strokeDocumentJson?['strokes'] as List?)?.length ?? 0}.';
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(
-        () => _pipelineTestSummary = 'E2EE-Selbsttest fehlgeschlagen: $e',
-      );
-    }
-  }
-
   Future<void> _sendToCircle() async {
     final doc = _buildDocument();
     if (doc.isEmpty) {
@@ -136,11 +76,9 @@ class _CanvasScreenState extends State<CanvasScreen> {
       await widget.controller.sendPayloadToSelectedCircle(payload);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Verschlüsselt an den Kreis gesendet.'),
-        ),
+        const SnackBar(content: Text('An den Kreis gesendet.')),
       );
-      _clear();
+      _canvasController.clear();
       _captionController.clear();
     } catch (e) {
       if (!mounted) return;
@@ -161,7 +99,7 @@ class _CanvasScreenState extends State<CanvasScreen> {
       children: [
         Row(
           children: [
-            const Icon(Icons.lock, size: 18),
+            const Icon(Icons.groups_outlined, size: 18),
             const SizedBox(width: 8),
             Expanded(
               child: ListenableBuilder(
@@ -171,7 +109,7 @@ class _CanvasScreenState extends State<CanvasScreen> {
                   return Text(
                     activeCircle == null
                         ? 'Kein Kreis ausgewählt'
-                        : 'Zielkreis: ${activeCircle.localName} (E2EE)',
+                        : 'Kreis: ${activeCircle.localName}',
                     style: theme.textTheme.titleSmall,
                   );
                 },
@@ -190,7 +128,9 @@ class _CanvasScreenState extends State<CanvasScreen> {
                     icon: const Icon(Icons.undo),
                   ),
                   IconButton(
-                    onPressed: _canvasController.hasStrokes ? _clear : null,
+                    onPressed: _canvasController.hasStrokes
+                        ? _canvasController.clear
+                        : null,
                     tooltip: 'Leeren',
                     icon: const Icon(Icons.delete_outline),
                   ),
@@ -246,47 +186,19 @@ class _CanvasScreenState extends State<CanvasScreen> {
           controller: _captionController,
           maxLength: 140,
           decoration: const InputDecoration(
-            labelText: 'Kurznachricht (wird E2EE mitverschlüsselt)',
+            labelText: 'Kurznachricht (optional)',
             border: OutlineInputBorder(),
           ),
         ),
         const SizedBox(height: 8),
         ListenableBuilder(
           listenable: widget.controller,
-          builder: (context, _) => Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _runLocalE2eeRoundtripTest,
-                  icon: const Icon(Icons.verified_user_outlined),
-                  label: const Text('E2EE-Selbsttest'),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: widget.controller.isBusy ? null : _sendToCircle,
-                  icon: const Icon(Icons.send),
-                  label: const Text('Verschlüsselt senden'),
-                ),
-              ),
-            ],
+          builder: (context, _) => FilledButton.icon(
+            onPressed: widget.controller.isBusy ? null : _sendToCircle,
+            icon: const Icon(Icons.send),
+            label: const Text('Senden'),
           ),
         ),
-        if (_pipelineTestSummary != null) ...[
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.secondaryContainer,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Text(
-              _pipelineTestSummary!,
-              style: theme.textTheme.bodySmall,
-            ),
-          ),
-        ],
       ],
     );
   }

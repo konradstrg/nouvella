@@ -10,7 +10,7 @@
         android:id="@+id/widget_sketch_image"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:contentDescription="Verschlüsselte Skizze"
+        android:contentDescription="Skizze"
         android:scaleType="centerCrop"
         android:visibility="gone" />
 

@@ -323,7 +323,7 @@ class RelaySyncService {
         WidgetDisplayPayload(
           messageId: latest.messageId,
           circleId: latest.circleId,
-          caption: latest.payload.caption ?? 'Neue verschlüsselte Skizze',
+          caption: latest.payload.caption ?? 'Neue Skizze',
           updatedAtIso: latest.payload.createdAt.toIso8601String(),
           imageBytes: renderedPng,
         ),

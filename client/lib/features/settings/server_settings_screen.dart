@@ -41,8 +41,7 @@ class _ServerSettingsScreenState extends State<ServerSettingsScreen> {
               : 'Server-Verbindung trennen?',
         ),
         content: const Text(
-          'Die gespeicherte Server-Konfiguration wird entfernt. '
-          'Deine lokalen E2EE-Schlüssel bleiben auf dem Gerät erhalten.',
+          'Die gespeicherte Server-Verbindung wird entfernt.',
         ),
         actions: [
           TextButton(
@@ -75,7 +74,7 @@ class _ServerSettingsScreenState extends State<ServerSettingsScreen> {
           padding: const EdgeInsets.all(16),
           children: [
             SectionCard(
-              title: 'Self-Hosting / Server-Konfiguration',
+              title: 'Server-Verbindung',
               subtitle: config == null
                   ? 'Offline-Vorschau aktiv (kein Server konfiguriert)'
                   : 'Verbunden mit ${config.normalizedUrl}',
@@ -113,7 +112,7 @@ class _ServerSettingsScreenState extends State<ServerSettingsScreen> {
             ),
             SectionCard(
               title: 'Open Source & Unterstützung',
-              subtitle: '100 % kostenfrei & ohne Feature-Gates',
+              subtitle: '100 % kostenfrei',
               child: FilledButton.tonalIcon(
                 onPressed: () {
                   Navigator.of(context).push(
@@ -127,16 +126,6 @@ class _ServerSettingsScreenState extends State<ServerSettingsScreen> {
                 },
                 icon: const Icon(Icons.favorite_outline),
                 label: const Text('Projekt-Info & freiwillige Unterstützung'),
-              ),
-            ),
-            const SectionCard(
-              title: 'Transparenz & Sicherheitsstatus',
-              subtitle: 'Open-Source-Prototyp (Audit ausstehend)',
-              child: Text(
-                'Dieses Grundgerüst wurde mit KI-Unterstützung erstellt. '
-                'E2EE-Kryptografie, Supabase-RLS-Policies und Auth-Flows benötigen '
-                'vor produktivem Einsatz eine manuelle Prüfung sowie ein unabhängiges '
-                'Sicherheits-Audit. Details siehe SECURITY.md und docs/e2ee-threat-model.md.',
               ),
             ),
           ],
