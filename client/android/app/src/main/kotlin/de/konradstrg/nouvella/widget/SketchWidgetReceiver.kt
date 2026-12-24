@@ -163,7 +163,7 @@ class SketchWidgetReceiver : HomeWidgetProvider() {
                 timeZone = TimeZone.getTimeZone("UTC")
             }
             val parsed = parser.parse(normalized) ?: return fallbackTimestamp(trimmed)
-            val formatter = SimpleDateFormat("dd.MM. HH:mm", Locale.getDefault()).apply {
+            val formatter = SimpleDateFormat("dd.MM.yyyy, HH:mm 'Uhr'", Locale.GERMANY).apply {
                 timeZone = TimeZone.getDefault()
             }
             formatter.format(parsed)
@@ -174,6 +174,10 @@ class SketchWidgetReceiver : HomeWidgetProvider() {
 
     private fun fallbackTimestamp(raw: String): String {
         if (raw.length < 16) return ""
-        return raw.substring(0, 16).replace('T', ' ')
+        val y = raw.substring(0, 4)
+        val m = raw.substring(5, 7)
+        val d = raw.substring(8, 10)
+        val time = raw.substring(11, 16)
+        return "$d.$m.$y, $time Uhr"
     }
 }

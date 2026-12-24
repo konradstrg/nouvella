@@ -30,9 +30,9 @@ void main() {
       expect(shortId('1234567890', maxLength: 6, ellipsis: false), equals('123456'));
     });
 
-    test('formatCompactLocalDateTime produces YYYY-MM-DD HH:MM', () {
+    test('formatCompactLocalDateTime produces German DD.MM.YYYY, HH:MM Uhr format', () {
       final formatted = formatCompactLocalDateTime(DateTime(2026, 4, 5, 9, 7));
-      expect(formatted, equals('2026-04-05 09:07'));
+      expect(formatted, equals('05.04.2026, 09:07 Uhr'));
     });
   });
 

@@ -8,8 +8,8 @@ String shortId(String id, {int maxLength = 8, bool ellipsis = true}) {
   return ellipsis ? '$prefix…' : prefix;
 }
 
-/// Formats a UTC or local [DateTime] into a compact local timestamp
-/// (`YYYY-MM-DD HH:MM`) without unsafe substring slicing.
+/// Formats a UTC or local [DateTime] into German local format
+/// (`DD.MM.YYYY, HH:MM Uhr`) without unsafe substring slicing.
 String formatCompactLocalDateTime(DateTime dateTime) {
   final local = dateTime.toLocal();
   final y = local.year.toString().padLeft(4, '0');
@@ -17,5 +17,5 @@ String formatCompactLocalDateTime(DateTime dateTime) {
   final d = local.day.toString().padLeft(2, '0');
   final hh = local.hour.toString().padLeft(2, '0');
   final mm = local.minute.toString().padLeft(2, '0');
-  return '$y-$m-$d $hh:$mm';
+  return '$d.$m.$y, $hh:$mm Uhr';
 }
