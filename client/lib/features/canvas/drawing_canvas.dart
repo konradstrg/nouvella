@@ -1,0 +1,220 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:nouvella/features/canvas/sketch_painter.dart';
+import 'package:nouvella/features/canvas/stroke_models.dart';
+
+/// Mutable, O(1)-append controller for interactive freehand drawing.
+///
+/// Appends touch points directly into an active buffer during pan gestures
+/// rather than copying the entire point list per frame, and notifies painters
+/// via [ChangeNotifier] so the surrounding form widgets never rebuild while
+/// drawing.
+class DrawingCanvasController extends ChangeNotifier {
+  final List<DrawingStroke> _committedStrokes = <DrawingStroke>[];
+  List<StrokePoint>? _activePoints;
+  int _activeColorArgb = 0xFF1F2937;
+  double _activeStrokeWidth = 5.0;
+
+  List<DrawingStroke> get committedStrokes =>
+      List<DrawingStroke>.unmodifiable(_committedStrokes);
+
+  List<StrokePoint>? get activePoints => _activePoints;
+  Color get activeColor => Color(_activeColorArgb);
+  double get activeStrokeWidth => _activeStrokeWidth;
+
+  bool get isDrawing => _activePoints != null;
+  bool get hasStrokes =>
+      _committedStrokes.isNotEmpty ||
+      (_activePoints != null && _activePoints!.isNotEmpty);
+
+  void startStroke(
+    StrokePoint point, {
+    required int colorArgb,
+    required double strokeWidth,
+  }) {
+    _activeColorArgb = colorArgb;
+    _activeStrokeWidth = strokeWidth;
+    _activePoints = <StrokePoint>[point];
+    notifyListeners();
+  }
+
+  void appendPoint(StrokePoint point) {
+    final active = _activePoints;
+    if (active == null) return;
+    // Skip duplicate identical quantized samples
+    if (active.isNotEmpty) {
+      final last = active.last;
+      if ((last.x - point.x).abs() < 0.0005 &&
+          (last.y - point.y).abs() < 0.0005) {
+        return;
+      }
+    }
+    active.add(point);
+    notifyListeners();
+  }
+
+  void endStroke() {
+    final active = _activePoints;
+    if (active == null) return;
+    if (active.isNotEmpty) {
+      _committedStrokes.add(
+        DrawingStroke(
+          points: List<StrokePoint>.unmodifiable(active),
+          colorArgb: _activeColorArgb,
+          strokeWidth: _activeStrokeWidth,
+        ),
+      );
+    }
+    _activePoints = null;
+    notifyListeners();
+  }
+
+  void undo() {
+    if (_activePoints != null) {
+      _activePoints = null;
+      notifyListeners();
+      return;
+    }
+    if (_committedStrokes.isEmpty) return;
+    _committedStrokes.removeLast();
+    notifyListeners();
+  }
+
+  void clear() {
+    if (_committedStrokes.isEmpty && _activePoints == null) return;
+    _committedStrokes.clear();
+    _activePoints = null;
+    notifyListeners();
+  }
+
+  DrawingDocument toDocument({
+    int backgroundColorArgb = 0xFFFFFBF2,
+    String? caption,
+  }) {
+    final allStrokes = <DrawingStroke>[
+      ..._committedStrokes,
+      if (_activePoints != null && _activePoints!.isNotEmpty)
+        DrawingStroke(
+          points: List<StrokePoint>.unmodifiable(_activePoints!),
+          colorArgb: _activeColorArgb,
+          strokeWidth: _activeStrokeWidth,
+        ),
+    ];
+    final trimmedCaption = caption?.trim();
+    return DrawingDocument(
+      strokes: List<DrawingStroke>.unmodifiable(allStrokes),
+      backgroundColorArgb: backgroundColorArgb,
+      caption: (trimmedCaption == null || trimmedCaption.isEmpty)
+          ? null
+          : trimmedCaption,
+    );
+  }
+}
+
+/// Self-contained 1:1 interactive drawing surface wrapped in a [RepaintBoundary]
+/// so touch updates repaint only the canvas layer.
+class DrawingCanvas extends StatelessWidget {
+  const DrawingCanvas({
+    super.key,
+    required this.controller,
+    required this.selectedColor,
+    required this.strokeWidth,
+    this.backgroundColor = const Color(0xFFFFFBF2),
+  });
+
+  final DrawingCanvasController controller;
+  final Color selectedColor;
+  final double strokeWidth;
+  final Color backgroundColor;
+
+  StrokePoint _normalize(Offset localPosition, Size canvasSize) {
+    final nx = (localPosition.dx / canvasSize.width).clamp(0.0, 1.0);
+    final ny = (localPosition.dy / canvasSize.height).clamp(0.0, 1.0);
+    return StrokePoint(x: nx, y: ny);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AspectRatio(
+      aspectRatio: 1,
+      child: Card(
+        clipBehavior: Clip.antiAlias,
+        child: RepaintBoundary(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final canvasSize = Size(
+                constraints.maxWidth,
+                constraints.maxHeight,
+              );
+              return GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onPanStart: (details) {
+                  controller.startStroke(
+                    _normalize(details.localPosition, canvasSize),
+                    colorArgb: selectedColor.toARGB32(),
+                    strokeWidth: strokeWidth,
+                  );
+                },
+                onPanUpdate: (details) {
+                  controller.appendPoint(
+                    _normalize(details.localPosition, canvasSize),
+                  );
+                },
+                onPanEnd: (_) => controller.endStroke(),
+                onPanCancel: controller.endStroke,
+                child: CustomPaint(
+                  painter: _LiveDrawingPainter(
+                    controller: controller,
+                    backgroundColor: backgroundColor,
+                  ),
+                  size: Size.infinite,
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LiveDrawingPainter extends CustomPainter {
+  _LiveDrawingPainter({
+    required this.controller,
+    required this.backgroundColor,
+  }) : super(repaint: controller);
+
+  final DrawingCanvasController controller;
+  final Color backgroundColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = backgroundColor);
+
+    for (final stroke in controller.committedStrokes) {
+      SketchPainter.paintStroke(
+        canvas,
+        size,
+        points: stroke.points,
+        color: stroke.color,
+        strokeWidth: stroke.strokeWidth,
+      );
+    }
+
+    final active = controller.activePoints;
+    if (active != null && active.isNotEmpty) {
+      SketchPainter.paintStroke(
+        canvas,
+        size,
+        points: active,
+        color: controller.activeColor,
+        strokeWidth: controller.activeStrokeWidth,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _LiveDrawingPainter oldDelegate) {
+    return oldDelegate.controller != controller ||
+        oldDelegate.backgroundColor != backgroundColor;
+  }
+}

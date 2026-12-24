@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nouvella/app/app_controller.dart';
 import 'package:nouvella/features/canvas/canvas_export.dart';
-import 'package:nouvella/features/canvas/sketch_painter.dart';
+import 'package:nouvella/features/canvas/drawing_canvas.dart';
 import 'package:nouvella/features/canvas/stroke_models.dart';
 import 'package:nouvella/features/e2ee/encrypted_envelope.dart';
 
@@ -24,61 +24,59 @@ class _CanvasScreenState extends State<CanvasScreen> {
     Color(0xFF7C3AED),
   ];
 
-  final List<DrawingStroke> _strokes = <DrawingStroke>[];
-  DrawingStroke? _activeStroke;
+  final DrawingCanvasController _canvasController = DrawingCanvasController();
   Color _selectedColor = _palette.first;
   double _strokeWidth = 5.0;
   final TextEditingController _captionController = TextEditingController();
   final CanvasExporter _exporter = const CanvasExporter();
   String? _pipelineTestSummary;
+  bool _isDrawing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _canvasController.addListener(_onDrawingStateChanged);
+  }
+
+  void _onDrawingStateChanged() {
+    if (_canvasController.isDrawing != _isDrawing && mounted) {
+      setState(() => _isDrawing = _canvasController.isDrawing);
+    }
+  }
 
   @override
   void dispose() {
+    _canvasController.removeListener(_onDrawingStateChanged);
+    _canvasController.dispose();
     _captionController.dispose();
     super.dispose();
   }
 
-  DrawingDocument _buildDocument() {
-    return DrawingDocument(
-      strokes: List<DrawingStroke>.unmodifiable(_strokes),
-      backgroundColorArgb: 0xFFFFFBF2,
-      caption: _captionController.text.trim().isEmpty
-          ? null
-          : _captionController.text.trim(),
-    );
-  }
-
-  StrokePoint _normalize(Offset localPosition, Size canvasSize) {
-    final nx = (localPosition.dx / canvasSize.width).clamp(0.0, 1.0);
-    final ny = (localPosition.dy / canvasSize.height).clamp(0.0, 1.0);
-    return StrokePoint(x: nx, y: ny);
-  }
-
-  void _undo() {
-    if (_strokes.isEmpty) return;
-    setState(() => _strokes.removeLast());
-  }
+  DrawingDocument _buildDocument() =>
+      _canvasController.toDocument(caption: _captionController.text);
 
   void _clear() {
-    setState(() {
-      _strokes.clear();
-      _activeStroke = null;
-      _pipelineTestSummary = null;
-    });
+    _canvasController.clear();
+    if (_pipelineTestSummary != null) {
+      setState(() => _pipelineTestSummary = null);
+    }
   }
 
   Future<void> _runLocalE2eeRoundtripTest() async {
     final doc = _buildDocument();
     if (doc.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Zeichne zuerst etwas oder gib eine Notiz ein.')),
+        const SnackBar(
+          content: Text('Zeichne zuerst etwas oder gib eine Notiz ein.'),
+        ),
       );
       return;
     }
 
     try {
       final exported = await _exporter.exportAll(doc, width: 320, height: 320);
-      final localPair = await widget.controller.keyManager.getOrCreateDeviceKeyPair();
+      final localPair =
+          await widget.controller.keyManager.getOrCreateDeviceKeyPair();
       final payload = DecryptedPayload(
         type: SketchPayloadType.vectorSketch,
         createdAt: DateTime.now().toUtc(),
@@ -110,7 +108,9 @@ class _CanvasScreenState extends State<CanvasScreen> {
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() => _pipelineTestSummary = 'E2EE-Selbsttest fehlgeschlagen: $e');
+      setState(
+        () => _pipelineTestSummary = 'E2EE-Selbsttest fehlgeschlagen: $e',
+      );
     }
   }
 
@@ -118,18 +118,20 @@ class _CanvasScreenState extends State<CanvasScreen> {
     final doc = _buildDocument();
     if (doc.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Bitte erst zeichnen oder eine Kurznachricht eingeben.')),
+        const SnackBar(
+          content: Text('Bitte erst zeichnen oder eine Kurznachricht eingeben.'),
+        ),
       );
       return;
     }
 
     final payload = DecryptedPayload(
-      type: _strokes.isEmpty
+      type: doc.strokes.isEmpty
           ? SketchPayloadType.textNote
           : SketchPayloadType.vectorSketch,
       createdAt: DateTime.now().toUtc(),
       caption: doc.caption,
-      strokeDocumentJson: _strokes.isEmpty ? null : doc.toJson(),
+      strokeDocumentJson: doc.strokes.isEmpty ? null : doc.toJson(),
     );
 
     try {
@@ -155,78 +157,58 @@ class _CanvasScreenState extends State<CanvasScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final activeCircle = widget.controller.selectedCircle;
     final theme = Theme.of(context);
 
     return ListView(
       padding: const EdgeInsets.all(16),
+      // Prevent vertical scroll gestures from stealing active freehand strokes
+      physics: _isDrawing ? const NeverScrollableScrollPhysics() : null,
       children: [
         Row(
           children: [
             const Icon(Icons.lock, size: 18),
             const SizedBox(width: 8),
             Expanded(
-              child: Text(
-                activeCircle == null
-                    ? 'Kein Kreis ausgewählt'
-                    : 'Zielkreis: ${activeCircle.localName} (E2EE)',
-                style: theme.textTheme.titleSmall,
+              child: ListenableBuilder(
+                listenable: widget.controller.circlesController,
+                builder: (context, _) {
+                  final activeCircle = widget.controller.selectedCircle;
+                  return Text(
+                    activeCircle == null
+                        ? 'Kein Kreis ausgewählt'
+                        : 'Zielkreis: ${activeCircle.localName} (E2EE)',
+                    style: theme.textTheme.titleSmall,
+                  );
+                },
               ),
             ),
-            IconButton(
-              onPressed: _strokes.isEmpty ? null : _undo,
-              tooltip: 'Rückgängig',
-              icon: const Icon(Icons.undo),
-            ),
-            IconButton(
-              onPressed: _strokes.isEmpty ? null : _clear,
-              tooltip: 'Leeren',
-              icon: const Icon(Icons.delete_outline),
+            ListenableBuilder(
+              listenable: _canvasController,
+              builder: (context, _) => Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    onPressed: _canvasController.hasStrokes
+                        ? _canvasController.undo
+                        : null,
+                    tooltip: 'Rückgängig',
+                    icon: const Icon(Icons.undo),
+                  ),
+                  IconButton(
+                    onPressed: _canvasController.hasStrokes ? _clear : null,
+                    tooltip: 'Leeren',
+                    icon: const Icon(Icons.delete_outline),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
         const SizedBox(height: 8),
-        AspectRatio(
-          aspectRatio: 1,
-          child: Card(
-            clipBehavior: Clip.antiAlias,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final canvasSize = Size(
-                  constraints.maxWidth,
-                  constraints.maxHeight,
-                );
-                return GestureDetector(
-                  onPanStart: (details) {
-                    final pt = _normalize(details.localPosition, canvasSize);
-                    final stroke = DrawingStroke(
-                      points: <StrokePoint>[pt],
-                      colorArgb: _selectedColor.toARGB32(),
-                      strokeWidth: _strokeWidth,
-                    );
-                    setState(() {
-                      _activeStroke = stroke;
-                      _strokes.add(stroke);
-                    });
-                  },
-                  onPanUpdate: (details) {
-                    if (_activeStroke == null || _strokes.isEmpty) return;
-                    final pt = _normalize(details.localPosition, canvasSize);
-                    final updated = _activeStroke!.copyWithPoint(pt);
-                    setState(() {
-                      _activeStroke = updated;
-                      _strokes[_strokes.length - 1] = updated;
-                    });
-                  },
-                  onPanEnd: (_) => _activeStroke = null,
-                  child: CustomPaint(
-                    painter: SketchPainter(strokes: _strokes),
-                    size: Size.infinite,
-                  ),
-                );
-              },
-            ),
-          ),
+        DrawingCanvas(
+          controller: _canvasController,
+          selectedColor: _selectedColor,
+          strokeWidth: _strokeWidth,
         ),
         const SizedBox(height: 12),
         Row(
@@ -274,24 +256,27 @@ class _CanvasScreenState extends State<CanvasScreen> {
           ),
         ),
         const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: _runLocalE2eeRoundtripTest,
-                icon: const Icon(Icons.verified_user_outlined),
-                label: const Text('E2EE-Selbsttest'),
+        ListenableBuilder(
+          listenable: widget.controller,
+          builder: (context, _) => Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _runLocalE2eeRoundtripTest,
+                  icon: const Icon(Icons.verified_user_outlined),
+                  label: const Text('E2EE-Selbsttest'),
+                ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: FilledButton.icon(
-                onPressed: widget.controller.isBusy ? null : _sendToCircle,
-                icon: const Icon(Icons.send),
-                label: const Text('Verschlüsselt senden'),
+              const SizedBox(width: 12),
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: widget.controller.isBusy ? null : _sendToCircle,
+                  icon: const Icon(Icons.send),
+                  label: const Text('Verschlüsselt senden'),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         if (_pipelineTestSummary != null) ...[
           const SizedBox(height: 12),
