@@ -11,8 +11,8 @@ Eine **100 % Open-Source**, Ende-zu-Ende-verschlüsselte (E2EE) Flutter-App, mit
 
 ## Leitprinzipien
 
-- **Kein Feature-Tiering / keine Paywall für Kernfunktionen:** E2EE, Kreise (Paare, Familie, Freunde), Zeichnen und Self-Hosting stehen allen uneingeschränkt offen. Ein optionales Supporter-Abo dient ausschließlich der freiwilligen Finanzierung von Community-Hosting, Store-Gebühren und Audits.
-- **E2EE-by-Design:** Der Relay-Server speichert ausschließlich Ciphertexte, Nonces/IVs, TTL-Zeitstempel, öffentliche Schlüsselbündel und minimale Routing-Metadaten. Klartext-Zeichnungen/Notizen und Private Keys verlassen niemals das Gerät.
+- **Kein Feature-Tiering / keine Paywall für Kernfunktionen:** E2EE, Kreise (Paare, Familie, Freunde), Zeichnen und Self-Hosting stehen allen uneingeschränkt offen.
+- **E2EE-by-Design:** Der Relay-Server speichert ausschließlich Ciphertexte, Nonces/IVs, TTL-Zeitstempel und minimale Routing-Metadaten. Klartext-Zeichnungen/Notizen und Kreis-Schlüssel verlassen niemals das Gerät.
 - **100 % Self-Hostbar:** Das komplette Supabase-Backend (Schema, RLS, privater Storage-Bucket, Edge Functions) liegt direkt in [`supabase/`](supabase/) und lässt sich reproduzierbar per Supabase CLI / Docker starten. In der App lässt sich jederzeit eine eigene `serverUrl` + `anonKey` eintragen.
 
 ## Repository-Struktur
@@ -33,7 +33,7 @@ Eine **100 % Open-Source**, Ende-zu-Ende-verschlüsselte (E2EE) Flutter-App, mit
 │   │   │   ├── auth/           # Anonym/Pseudonym + Device-Registrierung
 │   │   │   ├── circles/        # Paare, Familie, Freunde
 │   │   │   ├── canvas/         # CustomPainter Stroke-Engine + JSON/PNG-Export
-│   │   │   ├── e2ee/           # KeyManager, CipherService (X25519 + HKDF + AES-GCM)
+│   │   │   ├── e2ee/           # CircleKeyStore, CipherService (AES-256-GCM pro Kreis)
 │   │   │   ├── widgets_sync/   # BackendAdapter, SupabaseAdapter, RelaySync, home_widget
 │   │   │   └── settings/       # Server-Setup & Einstellungen (URL / Anon Key)
 │   │   └── shared/

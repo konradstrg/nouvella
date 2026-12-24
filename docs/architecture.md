@@ -2,7 +2,7 @@
 
 ## Überblick
 
-Nouvella folgt einem **Zero-Knowledge-Relay-Modell**: Das Backend (Supabase) fungiert ausschließlich als authentifizierter, ephemeral arbeitender Briefkasten für verschlüsselte Envelopes und öffentliche Schlüsselbündel. Alle zeichen-, entschlüsselungs- und widgetrelevanten Vorgänge finden vollständig auf dem Endgerät statt.
+Nouvella folgt einem **Zero-Knowledge-Relay-Modell**: Das Backend (Supabase) fungiert ausschließlich als authentifizierter, ephemeral arbeitender Briefkasten für verschlüsselte Envelopes und minimale Routing-Metadaten. Alle zeichen-, entschlüsselungs- und widgetrelevanten Vorgänge finden vollständig auf dem Endgerät statt.
 
 ```mermaid
 flowchart LR
@@ -25,7 +25,7 @@ flowchart LR
 
   subgraph Receiver["Empfänger-Gerät (Flutter + Native)"]
     AdapterRecv["RelaySyncService"]
-    E2EERecv["CipherService\n(Keychain/Keystore Private Key)"]
+    E2EERecv["CipherService\n(Kreis-Schlüssel aus Keychain/Keystore)"]
     LocalStore["LocalWidgetStore\n(TTL-Pruning)"]
     Bridge["home_widget Bridge"]
     NativeWidget["iOS WidgetKit (App Group)\nAndroid Glance / AppWidget"]

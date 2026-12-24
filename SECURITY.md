@@ -9,12 +9,12 @@
 
 ## Transparenz zu KI-Unterstützung
 
-Teile des initialen Codes (u. a. E2EE-Schnittstellen, X25519/AES-GCM-Prototyp, Supabase-Schema, RLS-Policies und Edge-Function-Stubs) wurden KI-gestützt generiert. Daraus ergeben sich konkrete Prüfpflichten vor einem produktiven Release:
+Teile des initialen Codes (u. a. E2EE-Schnittstellen, Kreis-Schlüssel-AES-256-GCM-Schicht, Supabase-Schema, RLS-Policies und Edge-Function-Stubs) wurden KI-gestützt generiert. Daraus ergeben sich konkrete Prüfpflichten vor einem produktiven Einsatz mit hohen Sicherheitsanforderungen:
 
 1. **Manuelles Code-Review** aller kryptografischen Abläufe, Fehlerpfade und Storage-Zugriffe.
 2. **Lizenz- und Urheberrechtsprüfung** aller eingebundenen Abhängigkeiten (`client/pubspec.yaml`, Deno-Imports).
 3. **Unabhängiges Sicherheits-Audit** für folgende Kernbereiche:
-   - **E2EE-Schicht (`client/lib/features/e2ee/`):** Protokolldesign (Übergang von statischem ECIES-Prototyp zu authentifiziertem X3DH/Double-Ratchet oder MLS, Schlüsselrotation, Gruppen-Key-Distribution, Evaluierung von `flutter_rust_bridge` + `libsodium` zwecks Speicher-Zeroization).
+   - **E2EE-Schicht (`client/lib/features/e2ee/`):** Prüfung des Kreis-Schlüssel-Modells (AES-256-GCM, Nonce-Erzeugung, AAD-Bindung, Out-of-Band-Key-Sharing über Einladungs-Tokens) sowie ggf. Speicher-Zeroization.
    - **Supabase RLS (`supabase/migrations/20260101000001_rls_policies.sql`):** Verifikation gegen Privilegieneskalation, Cross-Circle-Leaks, Storage-Pfad-Manipulation und `SECURITY DEFINER`-Härtung.
    - **Authentifizierung & Geräteregistrierung:** Missbrauchsschutz bei anonymer Anmeldung, Rate-Limiting, Einladungs-Token-Validierung.
    - **Native Widget-Grenzen:** Schutz lokal entschlüsselter Vorschaubilder in iOS App Groups / Android SharedPreferences und Keychain-Accessibility-Flags.

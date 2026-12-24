@@ -31,14 +31,14 @@ Die CLI startet Postgres, GoTrue (Auth), PostgREST, Storage und Edge Runtime lok
 
 ## Schritt 2: Datenbank-Migrationen & RLS anwenden
 
-Wende die Migrationen (`20260101000000_init_schema.sql` und `20260101000001_rls_policies.sql`) sauber an:
+Wende die Migrationen unter `supabase/migrations/` sauber an:
 
 ```bash
 supabase db reset
 ```
 
 Dadurch werden erstellt:
-- Tabellen: `devices`, `circles`, `circle_members`, `key_bundles`, `encrypted_messages`
+- Tabellen: `devices`, `circles`, `circle_members`, `circle_invites`, `encrypted_messages`
 - Privater Storage-Bucket `encrypted-blobs` (`public = false`, max. 2 MiB)
 - Alle strikten Row-Level-Security-(RLS)-Policies und `SECURITY DEFINER`-Hilfsfunktionen
 
@@ -115,10 +115,8 @@ curl -X POST "https://<deine-supabase-domain>/functions/v1/cleanup-expired" \
 ### Option A: Direkt in der App (ohne Neubau)
 
 1. Starte die App (`cd client && flutter run`).
-2. Öffne den Tab **Server**.
-3. Trage deine **Supabase Server URL** (z. B. `https://supabase.deine-domain.de` oder lokal `http://10.0.2.2:54321`) und deinen **Supabase Anon Key** ein.
-4. Klicke auf **Verbindung testen** und anschließend auf **Speichern**.
-5. Mit **Standard wiederherstellen** kannst du jederzeit zurückwechseln.
+2. Trage beim ersten Start (oder später im Tab **Einstellungen**) deine **Supabase Project API URL** (z. B. `https://supabase.deine-domain.de` oder lokal `http://10.0.2.2:54321`) und deinen **Supabase Publishable / Anon Key** ein.
+3. Klicke auf **Verbindung testen** und anschließend auf **Verbinden & Speichern** (bzw. **Speichern**).
 
 ### Option B: Standard-Instanz beim Build festlegen
 
