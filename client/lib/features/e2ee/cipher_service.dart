@@ -43,13 +43,15 @@ abstract class CipherService {
   /// Verifies sender Ed25519 signature (for v2 envelopes) and decrypts
   /// [envelope] using [recipientKeyPair].
   ///
-  /// When [expectedSenderIdentityPublicKeyBase64] is provided, the envelope's
-  /// signer MUST match that key or [SignatureVerificationException] is thrown.
+  /// For v2 envelopes, [expectedSenderIdentityPublicKeyBase64] MUST be provided
+  /// and match the envelope's signer or [SignatureVerificationException] is
+  /// thrown. Legacy v1 envelopes are rejected by default ([allowLegacyV1] =
+  /// `false`) to prevent downgrade attacks.
   Future<DecryptedPayload> decryptEnvelope({
     required EncryptedEnvelope envelope,
     required LocalDeviceKeyPair recipientKeyPair,
     String? expectedSenderIdentityPublicKeyBase64,
-    bool allowLegacyV1 = true,
+    bool allowLegacyV1 = false,
   });
 
   /// Encrypts arbitrary payload bytes with a fresh random 256-bit AES-GCM key
@@ -227,7 +229,7 @@ class X25519AesGcmCipherService implements CipherService {
     required EncryptedEnvelope envelope,
     required LocalDeviceKeyPair recipientKeyPair,
     String? expectedSenderIdentityPublicKeyBase64,
-    bool allowLegacyV1 = true,
+    bool allowLegacyV1 = false,
   }) async {
     final version = envelope.envelopeVersion;
     if (version != EncryptedEnvelope.currentVersion &&
@@ -274,6 +276,12 @@ class X25519AesGcmCipherService implements CipherService {
 
     // For v2 envelopes, verify Ed25519 sender signature BEFORE decryption
     if (version == EncryptedEnvelope.currentVersion) {
+      if (expectedSenderIdentityPublicKeyBase64 == null ||
+          expectedSenderIdentityPublicKeyBase64.isEmpty) {
+        throw const SignatureVerificationException(
+          'Erwarteter Absender-Identitätsschlüssel fehlt für v2-Signaturprüfung.',
+        );
+      }
       final sikBase64 = wireCipherObj['sik'] as String?;
       final sigBase64 = wireCipherObj['sig'] as String?;
       if (sikBase64 == null || sigBase64 == null) {
@@ -281,8 +289,7 @@ class X25519AesGcmCipherService implements CipherService {
           'Fehlende Absender-Signatur (sik/sig) im v2-Envelope.',
         );
       }
-      if (expectedSenderIdentityPublicKeyBase64 != null &&
-          sikBase64 != expectedSenderIdentityPublicKeyBase64) {
+      if (sikBase64 != expectedSenderIdentityPublicKeyBase64) {
         throw const SignatureVerificationException(
           'Absender-Identitätsschlüssel im Envelope stimmt nicht mit dem erwarteten Key-Bundle überein.',
         );
@@ -427,6 +434,13 @@ class X25519AesGcmCipherService implements CipherService {
       final keyBytes = base64Decode(reference.keyBase64);
       final nonceBytes = base64Decode(reference.nonceBase64);
       final macBytes = base64Decode(reference.macBase64);
+      if (keyBytes.length != 32 ||
+          nonceBytes.length != 12 ||
+          macBytes.length != 16) {
+        throw const DecryptionFailedException(
+          'Ungültige Schlüssel-, Nonce- oder MAC-Länge in der Blob-Referenz.',
+        );
+      }
       final aad = _buildBlobAad(
         circleId: circleId,
         storagePath: reference.storagePath,
@@ -438,6 +452,8 @@ class X25519AesGcmCipherService implements CipherService {
         aad: aad,
       );
       return Uint8List.fromList(cleartext);
+    } on DecryptionFailedException {
+      rethrow;
     } on SecretBoxAuthenticationError catch (e) {
       throw DecryptionFailedException(
         'Blob-Authentifizierung fehlgeschlagen (manipulierter Storage-Blob).',

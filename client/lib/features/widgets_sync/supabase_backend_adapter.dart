@@ -407,7 +407,7 @@ class SupabaseBackendAdapter implements BackendAdapter {
           encryptedBytes,
           fileOptions: const FileOptions(
             contentType: 'application/octet-stream',
-            upsert: true,
+            upsert: false,
           ),
         );
     return path;

@@ -91,16 +91,21 @@ class RelaySyncService {
 
     for (final bundle in keyBundles) {
       final isOwnDevice = bundle.deviceId == senderDeviceId;
-      if (bundle.signedPreKeySignatureBase64 != null) {
-        final validSig = await _keyManager.verifyPublicKeyBundle(bundle);
-        if (!validSig) {
-          throw SignatureVerificationException(
-            'Prekey-Signatur für Gerät ${bundle.deviceId} ist ungültig.',
-          );
-        }
+      final validSig = await _keyManager.verifyPublicKeyBundle(bundle);
+      if (!validSig) {
+        throw SignatureVerificationException(
+          'Prekey-Signatur für Gerät ${bundle.deviceId} fehlt oder ist ungültig.',
+        );
       }
 
-      if (!isOwnDevice) {
+      if (isOwnDevice) {
+        if (bundle.identityPublicKeyBase64 !=
+            senderKeyPair.identityPublicKeyBase64) {
+          throw const SignatureVerificationException(
+            'Eigenes Key-Bundle auf dem Relay stimmt nicht mit dem lokalen Identitätsschlüssel überein.',
+          );
+        }
+      } else {
         final trust = await _peerTrustStore.evaluateAndPin(bundle);
         if (!trust.isTrusted) {
           changedKeys.add(trust);
@@ -191,25 +196,20 @@ class RelaySyncService {
     final envelopes = await _backend.fetchEncryptedEnvelopes(circleId: circleId);
     final bundles = await _backend.fetchCircleKeyBundles(circleId);
 
-    final bundleByDevice = <String, PublicKeyBundle>{
-      for (final b in bundles) b.deviceId: b,
-    };
-
     final keyChangeAlerts = <PeerTrustEvaluation>[];
-    final trustedIdentityByDevice = <String, String>{};
+    final trustedIdentityByDevice = <String, String>{
+      // Always trust our own local Ed25519 identity key for self-sent copies
+      localDeviceId: localKeyPair.identityPublicKeyBase64,
+    };
 
     for (final bundle in bundles) {
       if (bundle.deviceId == localDeviceId) {
-        trustedIdentityByDevice[bundle.deviceId] =
-            localKeyPair.identityPublicKeyBase64;
         continue;
       }
 
-      if (bundle.signedPreKeySignatureBase64 != null) {
-        final sigOk = await _keyManager.verifyPublicKeyBundle(bundle);
-        if (!sigOk) {
-          continue;
-        }
+      final sigOk = await _keyManager.verifyPublicKeyBundle(bundle);
+      if (!sigOk) {
+        continue;
       }
 
       final evaluation = await _peerTrustStore.evaluateAndPin(bundle);
@@ -230,13 +230,11 @@ class RelaySyncService {
         continue;
       }
 
-      // If sender device exists in circle bundles and had a key change, skip until approved
-      final senderBundle = bundleByDevice[envelope.senderDeviceId];
+      // Require a verified & TOFU-trusted identity key for every sender device
+      // (rejects unknown devices, unsigned/invalid bundles, and unapproved key changes).
       final expectedSenderIdentity =
           trustedIdentityByDevice[envelope.senderDeviceId];
-      if (senderBundle != null &&
-          envelope.senderDeviceId != localDeviceId &&
-          expectedSenderIdentity == null) {
+      if (expectedSenderIdentity == null) {
         skippedCount++;
         continue;
       }
@@ -249,17 +247,30 @@ class RelaySyncService {
         );
 
         // Resolve offloaded encrypted blob if present
-        if (payload.type == SketchPayloadType.blobPointer &&
-            payload.blobReference != null) {
+        if (payload.type == SketchPayloadType.blobPointer) {
+          final blobRef = payload.blobReference;
+          if (blobRef == null ||
+              envelope.storagePath == null ||
+              blobRef.storagePath != envelope.storagePath ||
+              !blobRef.storagePath.startsWith('${envelope.circleId}/')) {
+            throw const EnvelopeFormatException(
+              'Blob-Referenz stimmt nicht mit dem signierten Envelope-Pfad überein.',
+            );
+          }
           final blobBytes = await _backend.downloadEncryptedBlob(
-            payload.blobReference!.storagePath,
+            blobRef.storagePath,
           );
           final clearBlobBytes = await _cipherService.decryptBlob(
             ciphertextBytes: blobBytes,
-            reference: payload.blobReference!,
+            reference: blobRef,
             circleId: envelope.circleId,
           );
           payload = DecryptedPayload.fromUtf8Bytes(clearBlobBytes);
+          if (payload.type == SketchPayloadType.blobPointer) {
+            throw const EnvelopeFormatException(
+              'Verschachtelte Blob-Referenzen sind nicht erlaubt.',
+            );
+          }
         }
 
         await _localStore.save(
