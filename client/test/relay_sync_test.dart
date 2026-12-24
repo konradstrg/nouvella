@@ -1,7 +1,10 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nouvella/app/app_controller.dart';
 import 'package:nouvella/core/config/server_config.dart';
 import 'package:nouvella/core/storage/secure_storage.dart';
+import 'package:nouvella/features/auth/auth_models.dart';
 import 'package:nouvella/features/auth/auth_service.dart';
 import 'package:nouvella/features/circles/circle_name_store.dart';
 import 'package:nouvella/features/e2ee/cipher_service.dart';
@@ -13,6 +16,32 @@ import 'package:nouvella/features/widgets_sync/home_widget_bridge.dart';
 import 'package:nouvella/features/widgets_sync/in_memory_backend_adapter.dart';
 import 'package:nouvella/features/widgets_sync/local_widget_store.dart';
 import 'package:nouvella/features/widgets_sync/relay_sync_service.dart';
+
+class _CountingBlobBackend extends InMemoryBackendAdapter {
+  int blobDownloadCalls = 0;
+
+  @override
+  Future<Uint8List> downloadEncryptedBlob(String storagePath) {
+    blobDownloadCalls++;
+    return super.downloadEncryptedBlob(storagePath);
+  }
+}
+
+class _FailingSignInBackend extends InMemoryBackendAdapter {
+  _FailingSignInBackend({super.serverConfig});
+  bool disposed = false;
+
+  @override
+  Future<AuthSession> signInAnonymously({String? pseudonym}) async {
+    throw StateError('Simulated connection failure');
+  }
+
+  @override
+  Future<void> dispose() async {
+    disposed = true;
+    await super.dispose();
+  }
+}
 
 void main() {
   group('Realtime sync, blob offload & TOFU protection', () {
@@ -434,6 +463,192 @@ void main() {
       );
       expect(report.decryptedCount, equals(0));
       expect(report.skippedCount, equals(1));
+    });
+
+    test('incremental sync skips already decrypted blobs and avoids redundant widget updates',
+        () async {
+      final backend = _CountingBlobBackend();
+      final storage = InMemorySecureStorage();
+      final keyManager = SecureKeyManager(storage: storage);
+      final auth = AuthService(
+        backend: backend,
+        keyManager: keyManager,
+        secureStorage: storage,
+      );
+      final identity = await auth.initializeDevice();
+      final circle = await backend.createCircle(localName: 'Dedup-Kreis');
+      final widgetBridge = NoopHomeWidgetBridge();
+
+      final syncService = RelaySyncService(
+        backend: backend,
+        keyManager: keyManager,
+        cipherService: X25519AesGcmCipherService(),
+        localStore: InMemoryLocalWidgetStore(),
+        widgetBridge: widgetBridge,
+        peerTrustStore: InMemoryPeerTrustStore(),
+        blobOffloadThresholdBytes: 64,
+      );
+
+      final bigCaption = List<String>.filled(30, 'Dedup').join('-');
+      await syncService.sendSketchToCircle(
+        circleId: circle.id,
+        senderDeviceId: identity.device.id,
+        payload: DecryptedPayload(
+          type: SketchPayloadType.textNote,
+          createdAt: DateTime.utc(2026, 7, 8),
+          caption: bigCaption,
+        ),
+      );
+
+      final first = await syncService.syncCircle(
+        circleId: circle.id,
+        localDeviceId: identity.device.id,
+      );
+      expect(first.decryptedCount, equals(1));
+      expect(first.widgetUpdated, isTrue);
+      expect(backend.blobDownloadCalls, equals(1));
+      expect(widgetBridge.updateCount, equals(1));
+
+      // Second sync must NOT re-download blob or re-publish unchanged widget
+      final second = await syncService.syncCircle(
+        circleId: circle.id,
+        localDeviceId: identity.device.id,
+      );
+      expect(second.decryptedCount, equals(0));
+      expect(second.alreadySyncedCount, equals(1));
+      expect(second.widgetUpdated, isFalse);
+      expect(backend.blobDownloadCalls, equals(1));
+      expect(widgetBridge.updateCount, equals(1));
+
+      // Concurrent sync bursts also coalesce cleanly without duplicate downloads
+      await Future.wait([
+        for (var i = 0; i < 4; i++)
+          syncService.syncCircle(
+            circleId: circle.id,
+            localDeviceId: identity.device.id,
+          ),
+      ]);
+      expect(backend.blobDownloadCalls, equals(1));
+    });
+
+    test('multi-circle realtime syncs incoming messages in non-selected circles',
+        () async {
+      final sharedBackend = InMemoryBackendAdapter();
+      final widgetBridge = NoopHomeWidgetBridge();
+      final config = ServerConfig.custom(
+        serverUrl: 'https://selfhosted.example.org',
+        anonKey: 'sb_publishable_test_key_123456',
+      );
+
+      final controller = AppController(
+        configStore: InMemoryServerConfigStore(initialConfig: config),
+        secureStorage: InMemorySecureStorage(),
+        peerTrustStore: InMemoryPeerTrustStore(),
+        circleNameStore: InMemoryCircleNameStore(),
+        localWidgetStore: InMemoryLocalWidgetStore(),
+        homeWidgetBridge: widgetBridge,
+        backendFactory: (_) => sharedBackend,
+      );
+
+      await controller.initialize();
+      final circleA = await controller.createCircle('Kreis A');
+      final circleB = await controller.createCircle('Kreis B');
+
+      // Select Circle A while message arrives in Circle B
+      controller.selectCircle(circleA.id);
+      expect(controller.selectedCircleId, equals(circleA.id));
+
+      final partnerKm = SecureKeyManager(storage: InMemorySecureStorage());
+      final partnerKeys = await partnerKm.getOrCreateDeviceKeyPair();
+      final partnerBundle = await partnerKm.exportPublicKeyBundle(
+        userId: controller.session!.userId,
+        deviceId: 'partner-dev-b',
+      );
+      await sharedBackend.publishKeyBundle(partnerBundle);
+
+      final cipher = X25519AesGcmCipherService();
+      final envForB = await cipher.encryptEnvelope(
+        payload: DecryptedPayload(
+          type: SketchPayloadType.textNote,
+          createdAt: DateTime.utc(2026, 7, 9, 12, 0),
+          caption: 'Nachricht in nicht ausgewähltem Kreis B',
+        ),
+        circleId: circleB.id,
+        senderDeviceId: 'partner-dev-b',
+        recipientDeviceId: controller.device!.id,
+        recipientPublicKeyBase64: controller.publicKeyBundle!.signedPreKeyBase64,
+        senderKeyPair: partnerKeys,
+      );
+
+      await sharedBackend.sendEncryptedEnvelope(envForB);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(controller.inboxMessages.length, equals(1));
+      expect(controller.inboxMessages.first.circleId, equals(circleB.id));
+      expect(
+        widgetBridge.lastPublished?.caption,
+        equals('Nachricht in nicht ausgewähltem Kreis B'),
+      );
+
+      controller.dispose();
+    });
+
+    test('saveCustomServerConfig does not persist config or break active workspace on failure',
+        () async {
+      final configStore = InMemoryServerConfigStore();
+      final goodConfig = ServerConfig.custom(
+        serverUrl: 'https://good.example.org',
+        anonKey: 'sb_publishable_good_key_123456',
+      );
+      final badConfig = ServerConfig.custom(
+        serverUrl: 'https://broken.example.org',
+        anonKey: 'sb_publishable_bad_key_1234567',
+      );
+
+      _FailingSignInBackend? failingProbe;
+      final controller = AppController(
+        configStore: configStore,
+        secureStorage: InMemorySecureStorage(),
+        peerTrustStore: InMemoryPeerTrustStore(),
+        circleNameStore: InMemoryCircleNameStore(),
+        localWidgetStore: InMemoryLocalWidgetStore(),
+        homeWidgetBridge: NoopHomeWidgetBridge(),
+        backendFactory: (cfg) {
+          if (cfg.normalizedUrl == badConfig.normalizedUrl) {
+            return failingProbe = _FailingSignInBackend(serverConfig: cfg);
+          }
+          return InMemoryBackendAdapter(serverConfig: cfg);
+        },
+      );
+
+      await controller.initialize();
+      expect(controller.hasActiveWorkspace, isFalse);
+
+      // Failing initial connection must NOT persist config or activate workspace
+      await expectLater(
+        controller.saveCustomServerConfig(badConfig),
+        throwsStateError,
+      );
+      expect(await configStore.load(), isNull);
+      expect(controller.hasActiveWorkspace, isFalse);
+      expect(failingProbe?.disposed, isTrue);
+
+      // Connecting to valid server succeeds and persists
+      await controller.saveCustomServerConfig(goodConfig);
+      expect(await configStore.load(), equals(goodConfig));
+      expect(controller.isConnected, isTrue);
+      expect(controller.serverConfig, equals(goodConfig));
+
+      // Failing switch to broken server keeps previous working server active
+      await expectLater(
+        controller.saveCustomServerConfig(badConfig),
+        throwsStateError,
+      );
+      expect(await configStore.load(), equals(goodConfig));
+      expect(controller.isConnected, isTrue);
+      expect(controller.serverConfig, equals(goodConfig));
+
+      controller.dispose();
     });
   });
 }

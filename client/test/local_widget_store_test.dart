@@ -63,6 +63,58 @@ void main() {
       expect(remaining.length, equals(1));
       expect(remaining.first.messageId, equals('msg-valid'));
       expect(remaining.first.payload.caption, equals('Noch gültig'));
+      expect(await storeB.contains('msg-valid'), isTrue);
+      expect(await storeB.contains('msg-expired'), isFalse);
+    });
+
+    test('serializes concurrent save, saveAll, and pruneExpired without data loss',
+        () async {
+      final now = DateTime.utc(2026, 6, 1, 12, 0);
+      final store = FileLocalWidgetStore(directoryProvider: () async => tempDir);
+
+      final futures = <Future<void>>[
+        for (var i = 0; i < 15; i++)
+          store.save(
+            StoredWidgetMessage(
+              messageId: 'single-$i',
+              circleId: 'circle-1',
+              senderDeviceId: 'dev-1',
+              payload: DecryptedPayload(
+                type: SketchPayloadType.textNote,
+                createdAt: now.add(Duration(seconds: i)),
+                caption: 'Msg $i',
+              ),
+              receivedAt: now,
+              expiresAt: now.add(const Duration(days: 2)),
+            ),
+          ),
+        store.saveAll([
+          for (var i = 0; i < 5; i++)
+            StoredWidgetMessage(
+              messageId: 'batch-$i',
+              circleId: 'circle-1',
+              senderDeviceId: 'dev-1',
+              payload: DecryptedPayload(
+                type: SketchPayloadType.textNote,
+                createdAt: now.add(Duration(seconds: 100 + i)),
+                caption: 'Batch $i',
+              ),
+              receivedAt: now,
+              expiresAt: now.add(const Duration(days: 2)),
+            ),
+        ]),
+        store.pruneExpired(now: now).then((_) {}),
+      ];
+
+      await Future.wait(futures);
+
+      // Reload from disk with fresh store instance to confirm clean atomic persistence
+      final reloaded =
+          FileLocalWidgetStore(directoryProvider: () async => tempDir);
+      final valid = await reloaded.listValid(now: now);
+      expect(valid.length, equals(20));
+      expect(await reloaded.contains('single-14'), isTrue);
+      expect(await reloaded.contains('batch-4'), isTrue);
     });
   });
 
