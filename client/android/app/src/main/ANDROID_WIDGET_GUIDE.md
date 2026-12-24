@@ -3,13 +3,12 @@
 Das Android-Home-Screen-Widget ist vollständig verdrahtet und benötigt **keinen Google-/Firebase-Account**:
 
 - **Provider:** `kotlin/de/konradstrg/nouvella/widget/SketchWidgetReceiver.kt`
-- **Layout & Drawables:** `res/layout/sketch_widget_layout.xml`, `res/drawable/widget_background.xml`, `res/drawable/widget_caption_bg.xml`, `res/drawable/ic_widget_refresh.xml`
+- **Layout & Drawables:** `res/layout/sketch_widget_layout.xml`, `res/drawable/widget_background.xml`, `res/drawable/widget_canvas_bg.xml`, `res/drawable/widget_refresh_bg.xml`, `res/drawable/ic_widget_refresh.xml`
 - **Widget-Metadaten:** `res/xml/sketch_widget_info.xml` (`2×2` Standardgröße, skalierbar, periodisches OS-Update alle 30 min)
-- **Manifest:** `AndroidManifest.xml` registriert `SketchWidgetReceiver` und `HomeWidgetBackgroundReceiver` (Hintergrund-Sync läuft über WorkManager via `home_widget` ≥ 0.11).
+- **Manifest:** `AndroidManifest.xml` registriert `SketchWidgetReceiver` und `HomeWidgetBackgroundReceiver` (Hintergrund-Sync über WorkManager via `home_widget` ≥ 0.11).
 
 ## Funktionsweise
 
-1. **Sicherheitsgrenze:** Nur bereits lokal entschlüsselte Vorschaubilder (max. 512×512 px, sicher heruntergesampelt via `BitmapFactory.Options.inSampleSize`) und Captions werden in `HomeWidgetPreferences` abgelegt. Private E2EE-Schlüssel verlassen niemals den Android Keystore.
-2. **Sofort-Sync im Vordergrund:** Solange die App offen ist, sorgt Supabase Realtime (`20260101000003_enable_realtime.sql`) für sofortiges Abrufen, Entschlüsseln und Aktualisieren des Widgets.
-3. **Refresh direkt auf dem Home-Screen:** Ein Tipp auf das Aktualisieren-Symbol oben rechts im Widget weckt im Hintergrund `widgetBackgroundCallback` (`client/lib/features/widgets_sync/background_widget_sync.dart`), holt neue Ciphertexte ab, entschlüsselt sie lokal und aktualisiert das Widget – ganz ohne FCM.
-4. **Später optional:** Für sofortige Push-Zustellung im Tiefschlaf lässt sich UnifiedPush (FOSS) oder FCM v1 in `supabase/functions/push-notify/index.ts` ergänzen.
+1. **Sofort-Sync im Vordergrund & bei App-Resume:** Solange die App offen ist, sorgt Supabase Realtime für sofortige Updates; beim Start und Zurückkehren in die App werden automatisch alle Kreise synchronisiert.
+2. **Automatischer Hintergrund-Sync (ca. alle 30 min):** Bei jedem periodischen `onUpdate` des Launchers stößt `SketchWidgetReceiver` (mit Cooldown-Schutz gegen Endlosschleifen) den Headless-WorkManager-Sync (`widgetBackgroundCallback`) an, holt neue Skizzen ab, entschlüsselt sie lokal und aktualisiert das Widget – komplett ohne Firebase/FCM.
+3. **Manueller Refresh auf dem Home-Screen:** Ein Tipp auf das Aktualisieren-Symbol oben rechts im Widget startet denselben Hintergrund-Sync sofort, ohne die App zu öffnen.

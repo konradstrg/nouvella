@@ -71,13 +71,13 @@
 
     <ImageButton
         android:id="@+id/widget_refresh_button"
-        android:layout_width="28dp"
-        android:layout_height="28dp"
+        android:layout_width="26dp"
+        android:layout_height="26dp"
         android:layout_gravity="top|end"
-        android:layout_margin="2dp"
-        android:background="@drawable/widget_caption_bg"
+        android:layout_margin="4dp"
+        android:background="@drawable/widget_refresh_bg"
         android:contentDescription="Skizze aktualisieren"
-        android:padding="5dp"
+        android:padding="4dp"
         android:src="@drawable/ic_widget_refresh" />
 
 </FrameLayout>

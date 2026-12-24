@@ -59,6 +59,7 @@ class NativeHomeWidgetBridge implements HomeWidgetBridge {
   static const String keyUpdatedAt = 'ws_latest_updated_at';
   static const String keyImagePath = 'ws_latest_image_path';
   static const String keyImageBase64 = 'ws_latest_image_b64';
+  static const String keyLastBgSyncMs = 'ws_last_bg_sync_ms';
 
   static const String _cachedImageFileName = 'latest_widget_sketch.png';
 
@@ -129,6 +130,10 @@ class NativeHomeWidgetBridge implements HomeWidgetBridge {
       keyImageBase64,
       iosInlineImageBase64,
     );
+    await HomeWidget.saveWidgetData<String>(
+      keyLastBgSyncMs,
+      DateTime.now().millisecondsSinceEpoch.toString(),
+    );
 
     await HomeWidget.updateWidget(
       iOSName: iosWidgetKind,
@@ -148,6 +153,10 @@ class NativeHomeWidgetBridge implements HomeWidgetBridge {
     await HomeWidget.saveWidgetData<String?>(keyUpdatedAt, null);
     await HomeWidget.saveWidgetData<String?>(keyImagePath, null);
     await HomeWidget.saveWidgetData<String?>(keyImageBase64, null);
+    await HomeWidget.saveWidgetData<String>(
+      keyLastBgSyncMs,
+      DateTime.now().millisecondsSinceEpoch.toString(),
+    );
 
     await HomeWidget.updateWidget(
       iOSName: iosWidgetKind,

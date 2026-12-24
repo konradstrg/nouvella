@@ -37,7 +37,7 @@ class SessionRuntime {
 }
 
 /// Composition root creating [SessionRuntime] instances for foreground and
-/// headless background sync execution.
+/// headless background widget sync execution.
 class SessionRuntimeFactory {
   const SessionRuntimeFactory._();
 

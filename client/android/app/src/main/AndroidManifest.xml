@@ -37,7 +37,7 @@
                 android:resource="@xml/sketch_widget_info" />
         </receiver>
 
-        <!-- Interactive background refresh receiver (uses WorkManager in home_widget >= 0.11) -->
+        <!-- Background widget sync receiver (uses WorkManager via home_widget >= 0.11) -->
         <receiver
             android:name="es.antonborri.home_widget.HomeWidgetBackgroundReceiver"
             android:exported="true">

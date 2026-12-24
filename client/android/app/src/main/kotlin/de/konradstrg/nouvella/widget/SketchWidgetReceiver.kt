@@ -22,14 +22,12 @@ import java.util.TimeZone
 /**
  * WidgetSketch (Nouvella) - Android Home-Screen AppWidgetProvider.
  *
- * Reads ONLY locally decrypted preview snapshots stored by `package:home_widget`
- * in `HomeWidgetPreferences`. Private E2EE keys never enter SharedPreferences.
- *
  * Features:
- * - Safe Bitmap downscaling (<= 512px) and native bitmap recycling
- * - Local-timezone timestamp formatting for ISO-8601 UTC values
+ * - Renders locally decrypted square sketch on top + message & German timestamp below
+ * - Triggers throttled periodic background sync via WorkManager (HomeWidgetBackgroundReceiver)
+ *   whenever Android runs periodic `onUpdate` (every 30 min via `updatePeriodMillis`)
  * - Tap widget body to open MainActivity
- * - Tap refresh icon to trigger headless Dart E2EE background sync via HomeWidgetBackgroundReceiver
+ * - Tap refresh icon to trigger an immediate headless Dart background sync
  */
 class SketchWidgetReceiver : HomeWidgetProvider() {
 
@@ -37,8 +35,10 @@ class SketchWidgetReceiver : HomeWidgetProvider() {
         private const val KEY_CAPTION = "ws_latest_caption"
         private const val KEY_IMAGE_PATH = "ws_latest_image_path"
         private const val KEY_UPDATED_AT = "ws_latest_updated_at"
+        private const val KEY_LAST_BG_SYNC_MS = "ws_last_bg_sync_ms"
         private const val MAX_BITMAP_DIM_PX = 512
         private const val ACTION_BACKGROUND = "es.antonborri.home_widget.action.BACKGROUND"
+        private const val PERIODIC_SYNC_COOLDOWN_MS = 14L * 60L * 1000L
     }
 
     override fun onUpdate(
@@ -104,7 +104,7 @@ class SketchWidgetReceiver : HomeWidgetProvider() {
                 )
                 views.setOnClickPendingIntent(R.id.widget_root, launchPendingIntent)
 
-                // Tap refresh button -> run headless Dart sync callback without opening app
+                // Tap refresh button -> immediate headless Dart sync via WorkManager
                 val refreshIntent = Intent(context, HomeWidgetBackgroundReceiver::class.java).apply {
                     action = ACTION_BACKGROUND
                     data = Uri.parse("nouvella://widget-refresh")
@@ -124,6 +124,29 @@ class SketchWidgetReceiver : HomeWidgetProvider() {
                 bitmap.recycle()
             }
         }
+
+        // Trigger background sync on periodic OS widget updates (loop-protected via cooldown)
+        maybeTriggerPeriodicBackgroundSync(context, widgetData, appWidgetIds)
+    }
+
+    private fun maybeTriggerPeriodicBackgroundSync(
+        context: Context,
+        widgetData: SharedPreferences,
+        appWidgetIds: IntArray,
+    ) {
+        if (appWidgetIds.isEmpty()) return
+        val nowMs = System.currentTimeMillis()
+        val lastSyncMs = widgetData.getString(KEY_LAST_BG_SYNC_MS, null)?.toLongOrNull() ?: 0L
+        if (nowMs - lastSyncMs < PERIODIC_SYNC_COOLDOWN_MS) {
+            return
+        }
+        widgetData.edit().putString(KEY_LAST_BG_SYNC_MS, nowMs.toString()).apply()
+
+        val periodicIntent = Intent(context, HomeWidgetBackgroundReceiver::class.java).apply {
+            action = ACTION_BACKGROUND
+            data = Uri.parse("nouvella://widget-periodic-sync")
+        }
+        context.sendBroadcast(periodicIntent)
     }
 
     private fun decodeDownscaledBitmap(path: String?): Bitmap? {
