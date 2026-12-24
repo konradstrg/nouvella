@@ -20,7 +20,7 @@ void main() {
         recipientDeviceId: recipientDeviceId,
         envelopeVersion: EncryptedEnvelope.currentVersion,
         nonceBase64: base64Encode(List<int>.filled(12, 7)),
-        ciphertextBase64: base64Encode(utf8.encode('{"epk":"a","ct":"b","mac":"c"}')),
+        ciphertextBase64: base64Encode(utf8.encode('{"ct":"b","mac":"c"}')),
         storagePath: storagePath,
         expiresAt: expiresAt,
         createdAt: createdAt,

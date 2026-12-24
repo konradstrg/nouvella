@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nouvella/features/circles/invite_code_helper.dart';
+import 'package:nouvella/features/e2ee/circle_key_store.dart';
 import 'package:nouvella/features/e2ee/encrypted_envelope.dart';
 import 'package:nouvella/features/widgets_sync/in_memory_backend_adapter.dart';
 import 'package:nouvella/features/widgets_sync/local_widget_store.dart';
@@ -140,6 +141,24 @@ void main() {
       final invite = await backend.createCircleInvite(circleId: circle.id);
       final joinedId = await backend.joinCircleByInvite(invite.code);
       expect(joinedId, equals(circle.id));
+    });
+
+    test('formats and parses CODE#<key> shareable invite token', () {
+      final code = InviteCodeHelper.generateCode();
+      final key = CircleKeyStore.generateRandomKey();
+      final token = InviteCodeHelper.formatShareableToken(
+        code: code,
+        circleKeyBytes: key,
+      );
+
+      final parsed = InviteCodeHelper.parseShareableToken(token);
+      expect(parsed.code, equals(code));
+      expect(parsed.circleKeyBytes, equals(key));
+
+      expect(
+        () => InviteCodeHelper.parseShareableToken(code),
+        throwsFormatException,
+      );
     });
   });
 }

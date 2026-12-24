@@ -8,13 +8,13 @@ WidgetSketch folgt einem **Zero-Knowledge-Relay-Modell**: Das Backend (Supabase)
 flowchart LR
   subgraph Sender["Sender-Gerät (Flutter)"]
     Canvas["Canvas (CustomPainter)\nStroke-JSON / PNG"]
-    E2EESend["CipherService\nX25519 + HKDF + AES-256-GCM"]
+    E2EESend["CipherService\nAES-256-GCM (Kreis-Schlüssel)"]
     AdapterSend["BackendAdapter\n(SupabaseBackendAdapter)"]
     Canvas --> E2EESend --> AdapterSend
   end
 
   subgraph Relay["Self-Hostbares Supabase-Backend"]
-    DB["Postgres + strikte RLS\n(devices, circles, key_bundles,\nencrypted_messages)"]
+    DB["Postgres + strikte RLS\n(devices, circles, circle_invites,\nencrypted_messages)"]
     Storage["Privater Bucket\nencrypted-blobs\n(<circle_id>/<msg_id>.bin)"]
     PushFn["Edge Function\npush-notify\n(content-free APNs/FCM)"]
     CronFn["Edge Function\ncleanup-expired\n(TTL-Löschung)"]
@@ -45,10 +45,9 @@ flowchart LR
    - Erzwingt HTTPS für Remote-Instanzen; erlaubt HTTP ausschließlich für `localhost`, `127.0.0.1` und `10.0.2.2`.
 2. **`core/storage/` (`SecureStorage`):**
    - Abstrahiert `flutter_secure_storage` (iOS Keychain / Android Keystore) für private E2EE-Schlüssel sowie `InMemorySecureStorage` für Tests.
-3. **`features/e2ee/` (`KeyManager`, `CipherService`, `EncryptedEnvelope`):**
-   - Klare Interfaces entkoppeln die App von der konkreten Krypto-Bibliothek.
-   - Aktueller Prototyp: Ephemeres X25519 + HKDF-SHA256 + AES-256-GCM mit AAD-Bindung an `envelopeVersion`, `circleId`, `senderDeviceId`, `recipientDeviceId` und `ephemeralPublicKey`.
-   - Geplanter Audit-/Produktionspfad: Migration sensibler Krypto-Operationen auf native Bindings (`flutter_rust_bridge` + `libsodium` / OpenMLS / Double Ratchet).
+3. **`features/e2ee/` (`CircleKeyStore`, `CipherService`, `EncryptedEnvelope`):**
+   - Leichtgewichtiges Kreis-Schlüssel-E2EE: Ein zufälliger 256-Bit-AES-GCM-Schlüssel pro Kreis, gespeichert in `SecureStorage` und ausschließlich out-of-band über Einladungs-Tokens (`CODE#<key>`) geteilt.
+   - Ein einziges Envelope pro Nachricht (`v3`) mit AAD-Bindung an `circleId`, `senderDeviceId` und `storagePath` sowie optionalem verschlüsseltem Blob-Offload.
 4. **`features/canvas/`:**
    - Normalisierte Vektor-Striche (`0.0..1.0`), `CustomPainter`, Undo/Clear, Kurznachricht sowie `CanvasExporter` (Stroke-JSON + gerendertes PNG für den lokalen Encryption-Pipeline-Test und Widget-Snapshot).
 5. **`features/widgets_sync/`:**

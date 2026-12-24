@@ -10,8 +10,8 @@ import 'package:nouvella/core/utils/format_helpers.dart';
 import 'package:nouvella/features/canvas/drawing_canvas.dart';
 import 'package:nouvella/features/canvas/stroke_models.dart';
 import 'package:nouvella/features/circles/circle_name_store.dart';
+import 'package:nouvella/features/e2ee/circle_key_store.dart';
 import 'package:nouvella/features/e2ee/encrypted_envelope.dart';
-import 'package:nouvella/features/e2ee/peer_trust_store.dart';
 import 'package:nouvella/features/widgets_sync/home_widget_bridge.dart';
 import 'package:nouvella/features/widgets_sync/in_memory_backend_adapter.dart';
 import 'package:nouvella/features/widgets_sync/local_widget_store.dart';
@@ -139,7 +139,7 @@ void main() {
           ),
         ),
         secureStorage: InMemorySecureStorage(),
-        peerTrustStore: InMemoryPeerTrustStore(),
+        circleKeyStore: InMemoryCircleKeyStore(),
         circleNameStore: InMemoryCircleNameStore(),
         localWidgetStore: store,
         homeWidgetBridge: NoopHomeWidgetBridge(),
