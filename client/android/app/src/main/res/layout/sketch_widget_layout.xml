@@ -35,7 +35,7 @@
             android:textColor="@color/widget_secondary_text"
             android:textSize="13sp" />
 
-        <!-- Message and timestamp positioned cleanly BELOW the canvas -->
+        <!-- Optional 2-line message positioned cleanly BELOW the canvas -->
         <LinearLayout
             android:id="@+id/widget_caption_container"
             android:layout_width="match_parent"
@@ -43,7 +43,7 @@
             android:layout_marginTop="4dp"
             android:orientation="vertical"
             android:paddingHorizontal="4dp"
-            android:paddingBottom="1dp"
+            android:paddingBottom="2dp"
             android:visibility="gone">
 
             <TextView
@@ -51,20 +51,11 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
+                android:lineSpacingExtra="1dp"
                 android:maxLines="2"
                 android:textColor="@color/widget_caption_text"
                 android:textSize="12sp"
                 android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/widget_updated_text"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textColor="@color/widget_secondary_text"
-                android:textSize="10sp" />
         </LinearLayout>
 
     </LinearLayout>

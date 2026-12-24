@@ -15,15 +15,12 @@ import de.konradstrg.nouvella.R
 import es.antonborri.home_widget.HomeWidgetBackgroundReceiver
 import es.antonborri.home_widget.HomeWidgetProvider
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Locale
-import java.util.TimeZone
 
 /**
  * Nouvella - Android Home-Screen AppWidgetProvider.
  *
  * Features:
- * - Renders locally decrypted square sketch on top + message & German timestamp below
+ * - Renders locally decrypted square sketch on top + optional 2-line message below
  * - Triggers throttled periodic background sync via WorkManager (HomeWidgetBackgroundReceiver)
  *   whenever Android runs periodic `onUpdate` (every 30 min via `updatePeriodMillis`)
  * - Tap widget body to open MainActivity
@@ -34,7 +31,6 @@ class SketchWidgetReceiver : HomeWidgetProvider() {
     companion object {
         private const val KEY_CAPTION = "ws_latest_caption"
         private const val KEY_IMAGE_PATH = "ws_latest_image_path"
-        private const val KEY_UPDATED_AT = "ws_latest_updated_at"
         private const val KEY_LAST_BG_SYNC_MS = "ws_last_bg_sync_ms"
         private const val MAX_BITMAP_DIM_PX = 512
         private const val ACTION_BACKGROUND = "es.antonborri.home_widget.action.BACKGROUND"
@@ -49,12 +45,9 @@ class SketchWidgetReceiver : HomeWidgetProvider() {
     ) {
         val caption = widgetData.getString(KEY_CAPTION, null)?.trim()
         val imagePath = widgetData.getString(KEY_IMAGE_PATH, null)
-        val updatedAtRaw = widgetData.getString(KEY_UPDATED_AT, null)
 
         val bitmap = decodeDownscaledBitmap(imagePath)
         val hasCaption = !caption.isNullOrEmpty()
-        val shortTime = formatShortLocalTimestamp(updatedAtRaw)
-        val hasTimestamp = shortTime.isNotEmpty()
         val hasContent = bitmap != null || hasCaption
 
         try {
@@ -73,20 +66,8 @@ class SketchWidgetReceiver : HomeWidgetProvider() {
                     if (hasContent) View.GONE else View.VISIBLE,
                 )
 
-                val showFooter = hasCaption || (bitmap != null && hasTimestamp)
-                if (showFooter) {
-                    if (hasCaption) {
-                        views.setTextViewText(R.id.widget_caption_text, caption)
-                        views.setViewVisibility(R.id.widget_caption_text, View.VISIBLE)
-                    } else {
-                        views.setViewVisibility(R.id.widget_caption_text, View.GONE)
-                    }
-
-                    views.setTextViewText(R.id.widget_updated_text, shortTime)
-                    views.setViewVisibility(
-                        R.id.widget_updated_text,
-                        if (hasTimestamp) View.VISIBLE else View.GONE,
-                    )
+                if (hasCaption) {
+                    views.setTextViewText(R.id.widget_caption_text, caption)
                     views.setViewVisibility(R.id.widget_caption_container, View.VISIBLE)
                 } else {
                     views.setViewVisibility(R.id.widget_caption_container, View.GONE)
@@ -172,35 +153,5 @@ class SketchWidgetReceiver : HomeWidgetProvider() {
         } catch (_: Throwable) {
             null
         }
-    }
-
-    private fun formatShortLocalTimestamp(iso: String?): String {
-        if (iso.isNullOrBlank()) return ""
-        val trimmed = iso.trim()
-        // Parse UTC ISO-8601 (with or without fractional seconds) into device local time
-        val normalized = trimmed
-            .replace(Regex("\\.\\d+"), "")
-            .removeSuffix("Z")
-        return try {
-            val parser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
-                timeZone = TimeZone.getTimeZone("UTC")
-            }
-            val parsed = parser.parse(normalized) ?: return fallbackTimestamp(trimmed)
-            val formatter = SimpleDateFormat("dd.MM.yyyy, HH:mm 'Uhr'", Locale.GERMANY).apply {
-                timeZone = TimeZone.getDefault()
-            }
-            formatter.format(parsed)
-        } catch (_: Throwable) {
-            fallbackTimestamp(trimmed)
-        }
-    }
-
-    private fun fallbackTimestamp(raw: String): String {
-        if (raw.length < 16) return ""
-        val y = raw.substring(0, 4)
-        val m = raw.substring(5, 7)
-        val d = raw.substring(8, 10)
-        val time = raw.substring(11, 16)
-        return "$d.$m.$y, $time Uhr"
     }
 }
