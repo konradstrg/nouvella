@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -57,11 +58,33 @@ class NativeHomeWidgetBridge implements HomeWidgetBridge {
   static const String keyCaption = 'ws_latest_caption';
   static const String keyUpdatedAt = 'ws_latest_updated_at';
   static const String keyImagePath = 'ws_latest_image_path';
+  static const String keyImageBase64 = 'ws_latest_image_b64';
+
+  static const String _cachedImageFileName = 'latest_widget_sketch.png';
+
+  /// Upper bound for storing a PNG snapshot inline inside iOS App Group
+  /// `UserDefaults` so WidgetKit extensions can read it without extra native
+  /// file-container plumbing.
+  static const int _maxIosInlineImageBytes = 512 * 1024;
 
   bool get _isMobilePlatform =>
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.iOS ||
           defaultTargetPlatform == TargetPlatform.android);
+
+  Future<File> _cachedImageFile() async {
+    final dir = await getApplicationSupportDirectory();
+    return File('${dir.path}/$_cachedImageFileName');
+  }
+
+  Future<void> _deleteCachedImageFile() async {
+    try {
+      final file = await _cachedImageFile();
+      if (await file.exists()) {
+        await file.delete();
+      }
+    } catch (_) {}
+  }
 
   @override
   Future<void> initialize() async {
@@ -79,11 +102,22 @@ class NativeHomeWidgetBridge implements HomeWidgetBridge {
     if (!_isMobilePlatform) return;
 
     String? imageFilePath;
-    if (payload.imageBytes != null && payload.imageBytes!.isNotEmpty) {
-      final dir = await getApplicationSupportDirectory();
-      final file = File('${dir.path}/latest_widget_sketch.png');
-      await file.writeAsBytes(payload.imageBytes!, flush: true);
-      imageFilePath = file.path;
+    String? iosInlineImageBase64;
+    final bytes = payload.imageBytes;
+
+    if (bytes != null && bytes.isNotEmpty) {
+      if (defaultTargetPlatform == TargetPlatform.iOS) {
+        if (bytes.length <= _maxIosInlineImageBytes) {
+          iosInlineImageBase64 = base64Encode(bytes);
+        }
+        await _deleteCachedImageFile();
+      } else {
+        final file = await _cachedImageFile();
+        await file.writeAsBytes(bytes, flush: true);
+        imageFilePath = file.path;
+      }
+    } else {
+      await _deleteCachedImageFile();
     }
 
     await HomeWidget.saveWidgetData<String>(keyMessageId, payload.messageId);
@@ -91,6 +125,10 @@ class NativeHomeWidgetBridge implements HomeWidgetBridge {
     await HomeWidget.saveWidgetData<String>(keyCaption, payload.caption);
     await HomeWidget.saveWidgetData<String>(keyUpdatedAt, payload.updatedAtIso);
     await HomeWidget.saveWidgetData<String?>(keyImagePath, imageFilePath);
+    await HomeWidget.saveWidgetData<String?>(
+      keyImageBase64,
+      iosInlineImageBase64,
+    );
 
     await HomeWidget.updateWidget(
       iOSName: iosWidgetKind,
@@ -102,11 +140,14 @@ class NativeHomeWidgetBridge implements HomeWidgetBridge {
   Future<void> clearWidget() async {
     if (!_isMobilePlatform) return;
 
+    await _deleteCachedImageFile();
+
     await HomeWidget.saveWidgetData<String?>(keyMessageId, null);
     await HomeWidget.saveWidgetData<String?>(keyCircleId, null);
     await HomeWidget.saveWidgetData<String?>(keyCaption, '');
     await HomeWidget.saveWidgetData<String?>(keyUpdatedAt, null);
     await HomeWidget.saveWidgetData<String?>(keyImagePath, null);
+    await HomeWidget.saveWidgetData<String?>(keyImageBase64, null);
 
     await HomeWidget.updateWidget(
       iOSName: iosWidgetKind,

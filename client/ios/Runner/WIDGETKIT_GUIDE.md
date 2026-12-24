@@ -12,8 +12,8 @@ Dieses Verzeichnis enthält ein kommentiertes Gerüst (`WidgetKitExtensionStub.s
    - `File` -> `New` -> `Target` -> **Widget Extension** (ohne Live Activity / Configuration Intent für den Start).
    - Name z. B. `WidgetSketchWidget`, `kind = "WidgetSketchHomeWidget"`.
    - Auch für dieses Target exakt dieselbe **App Group** aktivieren.
-4. **Shared Image Container beachten:**
-   - `NativeHomeWidgetBridge` schreibt aktuell nach `getApplicationSupportDirectory()`. Für produktive iOS-Widgets muss das entschlüsselte PNG in den **App Group Container** (`FileManager.default.containerURL(forSecurityApplicationGroupIdentifier:)`, z. B. via `home_widget` Datei-Helper) geschrieben werden, da die Widget Extension keinen Zugriff auf den privaten App-Container hat.
+4. **Shared Image Transfer über App Group:**
+   - Auf iOS speichert `NativeHomeWidgetBridge` entschlüsselte Vorschaubilder (≤ 512×512 PNG, max. 512 KiB) direkt im App-Group-`UserDefaults` unter `ws_latest_image_b64` (und löscht sie bei `clearWidget()` sofort wieder). Die Widget Extension kann das Bild damit direkt ohne eigenen nativen File-Channel laden.
 5. **Background Refresh & Silent Push:**
    - Aktiviere `Background Modes` -> `Remote notifications` & `Background fetch`.
    - Beachte Apples Strict Limits:

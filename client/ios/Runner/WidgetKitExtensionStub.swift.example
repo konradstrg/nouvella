@@ -9,9 +9,10 @@
 // and `WidgetSketchWidget`, and paste/move this code into the extension target.
 //
 // MEMORY LIMIT WARNING:
-// iOS WidgetKit extensions enforce a strict ~30 MB RAM limit. Downscale images
-// on the Flutter side (e.g. <= 512x512 PNG) before storing in the App Group
-// container and avoid decoding large images inside TimelineProvider.
+// iOS WidgetKit extensions enforce a strict ~30 MB RAM limit. Images are
+// pre-scaled to <= 512x512 PNG on the Flutter side and shared through the App
+// Group `UserDefaults` key `ws_latest_image_b64` (with `ws_latest_image_path`
+// fallback).
 // ============================================================================
 
 import SwiftUI
@@ -20,17 +21,24 @@ import WidgetKit
 private let appGroupId = "group.de.konradstrg.nouvella.widgetsketch"
 private let keyCaption = "ws_latest_caption"
 private let keyImagePath = "ws_latest_image_path"
+private let keyImageBase64 = "ws_latest_image_b64"
 private let keyUpdatedAt = "ws_latest_updated_at"
 
 struct SketchEntry: TimelineEntry {
     let date: Date
     let caption: String
+    let imageData: Data?
     let imagePath: String?
 }
 
 struct SketchTimelineProvider: TimelineProvider {
     func placeholder(in context: Context) -> SketchEntry {
-        SketchEntry(date: Date(), caption: "Verschlüsselte Skizze", imagePath: nil)
+        SketchEntry(
+            date: Date(),
+            caption: "Verschlüsselte Skizze",
+            imageData: nil,
+            imagePath: nil
+        )
     }
 
     func getSnapshot(in context: Context, completion: @escaping (SketchEntry) -> Void) {
@@ -49,17 +57,33 @@ struct SketchTimelineProvider: TimelineProvider {
         let defaults = UserDefaults(suiteName: appGroupId)
         let caption = defaults?.string(forKey: keyCaption) ?? "Noch keine Skizze"
         let imagePath = defaults?.string(forKey: keyImagePath)
-        return SketchEntry(date: Date(), caption: caption, imagePath: imagePath)
+        let imageData = defaults?.string(forKey: keyImageBase64)
+            .flatMap { Data(base64Encoded: $0) }
+        return SketchEntry(
+            date: Date(),
+            caption: caption,
+            imageData: imageData,
+            imagePath: imagePath
+        )
     }
 }
 
 struct WidgetSketchEntryView: View {
     var entry: SketchTimelineProvider.Entry
 
+    private var loadedImage: UIImage? {
+        if let data = entry.imageData, let img = UIImage(data: data) {
+            return img
+        }
+        if let path = entry.imagePath, let img = UIImage(contentsOfFile: path) {
+            return img
+        }
+        return nil
+    }
+
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            if let path = entry.imagePath,
-               let uiImage = UIImage(contentsOfFile: path) {
+            if let uiImage = loadedImage {
                 Image(uiImage: uiImage)
                     .resizable()
                     .scaledToFill()
