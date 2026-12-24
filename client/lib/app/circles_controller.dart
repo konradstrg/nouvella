@@ -23,7 +23,6 @@ class CirclesController extends ChangeNotifier {
   String? get selectedCircleId => _selectedCircleId;
   Circle? get selectedCircle =>
       _circles.where((c) => c.id == _selectedCircleId).firstOrNull;
-  CircleKeyStore get circleKeyStore => _circleKeyStore;
 
   Future<List<Circle>> applyLocalNames(List<Circle> circles) async {
     final savedNames = await _circleNameStore.loadAll();
@@ -36,13 +35,10 @@ class CirclesController extends ChangeNotifier {
         .toList(growable: false);
   }
 
-  Future<List<Circle>> loadOrBootstrapCircles(
-    BackendAdapter backend, {
-    required bool offline,
-  }) async {
+  Future<List<Circle>> loadOrBootstrapCircles(BackendAdapter backend) async {
     var loaded = await applyLocalNames(await backend.listCircles());
     if (loaded.isEmpty) {
-      final defaultName = offline ? 'Offline-Kreis' : 'Mein Kreis';
+      const defaultName = 'Mein Kreis';
       final defaultCircle = await backend.createCircle(localName: defaultName);
       await _circleNameStore.setName(defaultCircle.id, defaultName);
       await _circleKeyStore.generateAndSaveKey(defaultCircle.id);
@@ -145,12 +141,6 @@ class CirclesController extends ChangeNotifier {
         !_circles.any((c) => c.id == _selectedCircleId)) {
       _selectedCircleId = _circles.isNotEmpty ? _circles.first.id : null;
     }
-    notifyListeners();
-  }
-
-  void reset() {
-    _circles = const <Circle>[];
-    _selectedCircleId = null;
     notifyListeners();
   }
 }

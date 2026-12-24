@@ -25,7 +25,6 @@ class _NouvellaAppState extends State<NouvellaApp>
 
   bool _lastInitialized = false;
   bool _lastHasWorkspace = false;
-  bool _lastOfflinePreview = false;
 
   @override
   void initState() {
@@ -43,7 +42,6 @@ class _NouvellaAppState extends State<NouvellaApp>
   void _syncShellSnapshot() {
     _lastInitialized = _controller.isInitialized;
     _lastHasWorkspace = _controller.hasActiveWorkspace;
-    _lastOfflinePreview = _controller.isOfflinePreview;
   }
 
   /// Rebuilds the top-level shell ONLY when root routing/workspace state
@@ -51,8 +49,7 @@ class _NouvellaAppState extends State<NouvellaApp>
   void _onControllerChanged() {
     if (!mounted) return;
     final changed = _controller.isInitialized != _lastInitialized ||
-        _controller.hasActiveWorkspace != _lastHasWorkspace ||
-        _controller.isOfflinePreview != _lastOfflinePreview;
+        _controller.hasActiveWorkspace != _lastHasWorkspace;
     if (changed) {
       setState(_syncShellSnapshot);
     }
@@ -124,16 +121,7 @@ class _NouvellaAppState extends State<NouvellaApp>
           : !_controller.hasActiveWorkspace
               ? ServerSetupScreen(controller: _controller)
               : Scaffold(
-                  appBar: AppBar(
-                    title: const Text('Nouvella'),
-                    actions: [
-                      if (_controller.isOfflinePreview)
-                        const Padding(
-                          padding: EdgeInsets.only(right: 12),
-                          child: Chip(label: Text('Offline-Vorschau')),
-                        ),
-                    ],
-                  ),
+                  appBar: AppBar(title: const Text('Nouvella')),
                   body: IndexedStack(
                     index: _currentIndex,
                     children: [

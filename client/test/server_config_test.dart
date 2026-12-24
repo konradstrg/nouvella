@@ -19,26 +19,6 @@ void main() {
       expect(config.isCustom, isTrue);
     });
 
-    test('roundtrips shareable nouvella://connect URI', () {
-      final original = ServerConfig.custom(
-        serverUrl: 'https://qqgxeeoffjjajsxmyncz.supabase.co',
-        anonKey: 'sb_publishable_example_key_123456',
-      );
-
-      final uri = original.toConnectionUri();
-      expect(uri, startsWith('nouvella://connect?'));
-
-      final parsed = ServerConfig.fromConnectionUri(uri);
-      expect(parsed, equals(original));
-    });
-
-    test('rejects invalid connection URI', () {
-      expect(
-        () => ServerConfig.fromConnectionUri('https://example.org/not-valid'),
-        throwsA(isA<ServerConfigValidationException>()),
-      );
-    });
-
     test('allows HTTP only for local development hosts', () {
       expect(
         ServerConfig.validate(

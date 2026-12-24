@@ -5,21 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nouvella/features/canvas/sketch_painter.dart';
 import 'package:nouvella/features/canvas/stroke_models.dart';
 
-/// Exported local sketch artifacts ready for E2EE encryption or local widget rendering.
-class ExportedSketch {
-  const ExportedSketch({
-    required this.document,
-    required this.strokeJsonBytes,
-    required this.pngBytes,
-  });
-
-  final DrawingDocument document;
-  final Uint8List strokeJsonBytes;
-  final Uint8List pngBytes;
-}
-
-/// Exports a [DrawingDocument] to both compact Stroke-JSON and a bounded PNG
-/// image suitable for iOS WidgetKit (strict 30 MB memory limit) and Android Glance.
+/// Renders a [DrawingDocument] into a bounded PNG image suitable for iOS
+/// WidgetKit (strict 30 MB memory limit) and Android AppWidgets.
 class CanvasExporter {
   const CanvasExporter();
 
@@ -51,24 +38,5 @@ class CanvasExporter {
       image.dispose();
       picture.dispose();
     }
-  }
-
-  /// Exports both Stroke-JSON and rendered PNG bytes for local E2EE pipeline testing.
-  Future<ExportedSketch> exportAll(
-    DrawingDocument document, {
-    int width = 512,
-    int height = 512,
-  }) async {
-    final jsonBytes = document.toUtf8JsonBytes();
-    final pngBytes = await renderToPngBytes(
-      document,
-      width: width,
-      height: height,
-    );
-    return ExportedSketch(
-      document: document,
-      strokeJsonBytes: jsonBytes,
-      pngBytes: pngBytes,
-    );
   }
 }

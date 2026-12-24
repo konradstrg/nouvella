@@ -71,14 +71,6 @@ class RelaySyncService {
   final Set<String> _pendingForceFullSync = <String>{};
   String? _lastPublishedWidgetMessageId;
 
-  void resetSyncCursor([String? circleId]) {
-    if (circleId == null) {
-      _lastSyncedAtByCircle.clear();
-    } else {
-      _lastSyncedAtByCircle.remove(circleId);
-    }
-  }
-
   /// Encrypts [payload] with [circleId]'s shared AES-256-GCM key and uploads
   /// one encrypted envelope to the relay.
   Future<EncryptedEnvelope> sendSketchToCircle({
@@ -343,6 +335,4 @@ class RelaySyncService {
 
   Future<List<StoredWidgetMessage>> loadValidLocalMessages() =>
       _localStore.listValid();
-
-  Future<int> pruneExpiredLocalMessages() => _localStore.pruneExpired();
 }

@@ -19,19 +19,11 @@ class SessionRuntime {
     required this.backend,
     required this.authService,
     required this.syncService,
-    required this.circleKeyStore,
-    required this.cipherService,
-    required this.localWidgetStore,
-    required this.homeWidgetBridge,
   });
 
   final BackendAdapter backend;
   final AuthService authService;
   final RelaySyncService syncService;
-  final CircleKeyStore circleKeyStore;
-  final CipherService cipherService;
-  final LocalWidgetStore localWidgetStore;
-  final HomeWidgetBridge homeWidgetBridge;
 
   Future<void> dispose() => backend.dispose();
 }
@@ -64,10 +56,6 @@ class SessionRuntimeFactory {
       backend: backend,
       authService: authService,
       syncService: syncService,
-      circleKeyStore: circleKeyStore,
-      cipherService: cipherService,
-      localWidgetStore: localWidgetStore,
-      homeWidgetBridge: homeWidgetBridge,
     );
   }
 

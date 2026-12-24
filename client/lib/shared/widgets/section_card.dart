@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Consistent card wrapper used across settings, circles, and supporter screens.
+/// Consistent card wrapper used across settings, circles, and widget screens.
 class SectionCard extends StatelessWidget {
   const SectionCard({
     super.key,

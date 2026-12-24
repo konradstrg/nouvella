@@ -10,25 +10,17 @@ class ServerConfigForm extends StatefulWidget {
     required this.controller,
     required this.saveLabel,
     required this.saveIcon,
-    this.urlController,
-    this.anonKeyController,
     this.urlHintText = 'https://dein-projekt.supabase.co',
     this.keyHintText,
-    this.externalFeedback,
     this.onSaved,
-    this.extraActions = const <Widget>[],
   });
 
   final AppController controller;
   final String saveLabel;
   final IconData saveIcon;
-  final TextEditingController? urlController;
-  final TextEditingController? anonKeyController;
   final String urlHintText;
   final String? keyHintText;
-  final String? externalFeedback;
   final VoidCallback? onSaved;
-  final List<Widget> extraActions;
 
   @override
   State<ServerConfigForm> createState() => _ServerConfigFormState();
@@ -37,8 +29,6 @@ class ServerConfigForm extends StatefulWidget {
 class _ServerConfigFormState extends State<ServerConfigForm> {
   late final TextEditingController _urlController;
   late final TextEditingController _keyController;
-  late final bool _ownsUrlController;
-  late final bool _ownsKeyController;
 
   bool _testing = false;
   String? _feedback;
@@ -47,18 +37,13 @@ class _ServerConfigFormState extends State<ServerConfigForm> {
   @override
   void initState() {
     super.initState();
-    _ownsUrlController = widget.urlController == null;
-    _ownsKeyController = widget.anonKeyController == null;
     _lastAppliedConfig = widget.controller.serverConfig;
-
-    _urlController = widget.urlController ??
-        TextEditingController(
-          text: widget.controller.serverConfig?.serverUrl ?? '',
-        );
-    _keyController = widget.anonKeyController ??
-        TextEditingController(
-          text: widget.controller.serverConfig?.anonKey ?? '',
-        );
+    _urlController = TextEditingController(
+      text: _lastAppliedConfig?.serverUrl ?? '',
+    );
+    _keyController = TextEditingController(
+      text: _lastAppliedConfig?.anonKey ?? '',
+    );
     widget.controller.addListener(_syncFromControllerConfig);
   }
 
@@ -66,28 +51,15 @@ class _ServerConfigFormState extends State<ServerConfigForm> {
     final current = widget.controller.serverConfig;
     if (current == _lastAppliedConfig) return;
     _lastAppliedConfig = current;
-    if (_ownsUrlController) {
-      _urlController.text = current?.serverUrl ?? '';
-    }
-    if (_ownsKeyController) {
-      _keyController.text = current?.anonKey ?? '';
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant ServerConfigForm oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.externalFeedback != null &&
-        widget.externalFeedback != oldWidget.externalFeedback) {
-      _feedback = widget.externalFeedback;
-    }
+    _urlController.text = current?.serverUrl ?? '';
+    _keyController.text = current?.anonKey ?? '';
   }
 
   @override
   void dispose() {
     widget.controller.removeListener(_syncFromControllerConfig);
-    if (_ownsUrlController) _urlController.dispose();
-    if (_ownsKeyController) _keyController.dispose();
+    _urlController.dispose();
+    _keyController.dispose();
     super.dispose();
   }
 
@@ -183,7 +155,6 @@ class _ServerConfigFormState extends State<ServerConfigForm> {
                   icon: Icon(widget.saveIcon),
                   label: Text(widget.saveLabel),
                 ),
-                ...widget.extraActions,
               ],
             ),
             if (_feedback != null) ...[

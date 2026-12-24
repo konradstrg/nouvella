@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nouvella/app/app_controller.dart';
+import 'package:nouvella/app/circles_controller.dart';
 import 'package:nouvella/features/canvas/drawing_canvas.dart';
 import 'package:nouvella/features/canvas/stroke_models.dart';
 import 'package:nouvella/features/e2ee/encrypted_envelope.dart';
@@ -96,81 +97,16 @@ class _CanvasScreenState extends State<CanvasScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              const Icon(Icons.groups_outlined, size: 18),
-              const SizedBox(width: 8),
-              Expanded(
-                child: ListenableBuilder(
-                  listenable: widget.controller.circlesController,
-                  builder: (context, _) {
-                    final activeCircle = widget.controller.selectedCircle;
-                    return Text(
-                      activeCircle == null
-                          ? 'Kein Kreis ausgewählt'
-                          : activeCircle.localName,
-                      style: theme.textTheme.titleSmall,
-                      overflow: TextOverflow.ellipsis,
-                    );
-                  },
-                ),
-              ),
-              ListenableBuilder(
-                listenable: _canvasController,
-                builder: (context, _) => Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      isSelected: _isErasing,
-                      style: _isErasing
-                          ? IconButton.styleFrom(
-                              backgroundColor:
-                                  theme.colorScheme.primaryContainer,
-                              foregroundColor:
-                                  theme.colorScheme.onPrimaryContainer,
-                            )
-                          : null,
-                      onPressed: () =>
-                          setState(() => _isErasing = !_isErasing),
-                      tooltip: 'Radiergummi',
-                      icon: const _EraserIcon(size: 20),
-                    ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      onPressed: _canvasController.hasStrokes
-                          ? _canvasController.undo
-                          : null,
-                      tooltip: 'Rückgängig',
-                      icon: const Icon(Icons.undo),
-                    ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      onPressed: _canvasController.canRedo
-                          ? _canvasController.redo
-                          : null,
-                      tooltip: 'Wiederholen',
-                      icon: const Icon(Icons.redo),
-                    ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      onPressed: _canvasController.hasStrokes
-                          ? _canvasController.clear
-                          : null,
-                      tooltip: 'Leeren',
-                      icon: const Icon(Icons.delete_outline),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+          _CanvasToolbar(
+            circlesController: widget.controller.circlesController,
+            canvasController: _canvasController,
+            isErasing: _isErasing,
+            onToggleEraser: () => setState(() => _isErasing = !_isErasing),
           ),
           const SizedBox(height: 6),
           Expanded(
@@ -184,82 +120,21 @@ class _CanvasScreenState extends State<CanvasScreen> {
             ),
           ),
           const SizedBox(height: 10),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (var i = 0; i < _palette.length; i++)
-                  Padding(
-                    padding: EdgeInsets.only(
-                      right: i == _palette.length - 1 ? 0 : 8,
-                    ),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(18),
-                      onTap: () => setState(() {
-                        _selectedColor = _palette[i];
-                        _isErasing = false;
-                      }),
-                      child: Container(
-                        width: 32,
-                        height: 32,
-                        decoration: BoxDecoration(
-                          color: _palette[i],
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: !_isErasing && _selectedColor == _palette[i]
-                                ? theme.colorScheme.primary
-                                : theme.colorScheme.outlineVariant,
-                            width: !_isErasing && _selectedColor == _palette[i]
-                                ? 3
-                                : 1.5,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
+          _ColorPaletteBar(
+            palette: _palette,
+            selectedColor: _selectedColor,
+            isErasing: _isErasing,
+            onSelectColor: (color) => setState(() {
+              _selectedColor = color;
+              _isErasing = false;
+            }),
           ),
           const SizedBox(height: 4),
-          Row(
-            children: [
-              SizedBox(
-                width: 24,
-                height: 24,
-                child: Center(
-                  child: Container(
-                    width: _strokeWidth.clamp(4.0, 18.0),
-                    height: _strokeWidth.clamp(4.0, 18.0),
-                    decoration: BoxDecoration(
-                      color: _activeDrawingColor,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: _isErasing
-                            ? theme.colorScheme.primary
-                            : theme.colorScheme.outlineVariant,
-                        width: _isErasing ? 1.5 : 1,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: SliderTheme(
-                  data: SliderTheme.of(context).copyWith(
-                    overlayShape: const RoundSliderOverlayShape(
-                      overlayRadius: 16,
-                    ),
-                  ),
-                  child: Slider(
-                    value: _strokeWidth,
-                    min: 2,
-                    max: 16,
-                    label: _strokeWidth.round().toString(),
-                    onChanged: (v) => setState(() => _strokeWidth = v),
-                  ),
-                ),
-              ),
-            ],
+          _StrokeWidthBar(
+            strokeWidth: _strokeWidth,
+            activeColor: _activeDrawingColor,
+            isErasing: _isErasing,
+            onChanged: (v) => setState(() => _strokeWidth = v),
           ),
           const SizedBox(height: 6),
           TextField(
@@ -283,6 +158,195 @@ class _CanvasScreenState extends State<CanvasScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _CanvasToolbar extends StatelessWidget {
+  const _CanvasToolbar({
+    required this.circlesController,
+    required this.canvasController,
+    required this.isErasing,
+    required this.onToggleEraser,
+  });
+
+  final CirclesController circlesController;
+  final DrawingCanvasController canvasController;
+  final bool isErasing;
+  final VoidCallback onToggleEraser;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      children: [
+        const Icon(Icons.groups_outlined, size: 18),
+        const SizedBox(width: 8),
+        Expanded(
+          child: ListenableBuilder(
+            listenable: circlesController,
+            builder: (context, _) {
+              final activeCircle = circlesController.selectedCircle;
+              return Text(
+                activeCircle == null
+                    ? 'Kein Kreis ausgewählt'
+                    : activeCircle.localName,
+                style: theme.textTheme.titleSmall,
+                overflow: TextOverflow.ellipsis,
+              );
+            },
+          ),
+        ),
+        ListenableBuilder(
+          listenable: canvasController,
+          builder: (context, _) => Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                isSelected: isErasing,
+                style: isErasing
+                    ? IconButton.styleFrom(
+                        backgroundColor: theme.colorScheme.primaryContainer,
+                        foregroundColor: theme.colorScheme.onPrimaryContainer,
+                      )
+                    : null,
+                onPressed: onToggleEraser,
+                tooltip: 'Radiergummi',
+                icon: const _EraserIcon(size: 20),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                onPressed:
+                    canvasController.hasStrokes ? canvasController.undo : null,
+                tooltip: 'Rückgängig',
+                icon: const Icon(Icons.undo),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                onPressed:
+                    canvasController.canRedo ? canvasController.redo : null,
+                tooltip: 'Wiederholen',
+                icon: const Icon(Icons.redo),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                onPressed:
+                    canvasController.hasStrokes ? canvasController.clear : null,
+                tooltip: 'Leeren',
+                icon: const Icon(Icons.delete_outline),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ColorPaletteBar extends StatelessWidget {
+  const _ColorPaletteBar({
+    required this.palette,
+    required this.selectedColor,
+    required this.isErasing,
+    required this.onSelectColor,
+  });
+
+  final List<Color> palette;
+  final Color selectedColor;
+  final bool isErasing;
+  final ValueChanged<Color> onSelectColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (var i = 0; i < palette.length; i++)
+            Padding(
+              padding: EdgeInsets.only(right: i == palette.length - 1 ? 0 : 8),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(18),
+                onTap: () => onSelectColor(palette[i]),
+                child: Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: palette[i],
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: !isErasing && selectedColor == palette[i]
+                          ? colorScheme.primary
+                          : colorScheme.outlineVariant,
+                      width: !isErasing && selectedColor == palette[i]
+                          ? 3
+                          : 1.5,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StrokeWidthBar extends StatelessWidget {
+  const _StrokeWidthBar({
+    required this.strokeWidth,
+    required this.activeColor,
+    required this.isErasing,
+    required this.onChanged,
+  });
+
+  final double strokeWidth;
+  final Color activeColor;
+  final bool isErasing;
+  final ValueChanged<double> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Row(
+      children: [
+        SizedBox(
+          width: 24,
+          height: 24,
+          child: Center(
+            child: Container(
+              width: strokeWidth.clamp(4.0, 18.0),
+              height: strokeWidth.clamp(4.0, 18.0),
+              decoration: BoxDecoration(
+                color: activeColor,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: isErasing
+                      ? colorScheme.primary
+                      : colorScheme.outlineVariant,
+                  width: isErasing ? 1.5 : 1,
+                ),
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          child: SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
+            ),
+            child: Slider(
+              value: strokeWidth,
+              min: 2,
+              max: 16,
+              label: strokeWidth.round().toString(),
+              onChanged: onChanged,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

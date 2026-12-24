@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nouvella/features/circles/invite_code_helper.dart';
 import 'package:nouvella/features/e2ee/circle_key_store.dart';
 import 'package:nouvella/features/e2ee/encrypted_envelope.dart';
-import 'package:nouvella/features/widgets_sync/in_memory_backend_adapter.dart';
+import 'support/in_memory_backend_adapter.dart';
 import 'package:nouvella/features/widgets_sync/local_widget_store.dart';
 
 void main() {

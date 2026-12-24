@@ -152,33 +152,6 @@ class ServerConfig {
     );
   }
 
-  /// Exports a shareable `nouvella://connect?url=...&key=...` link so family
-  /// members or a second device can connect without typing URL and key manually.
-  String toConnectionUri() {
-    return Uri(
-      scheme: 'nouvella',
-      host: 'connect',
-      queryParameters: <String, String>{
-        'url': normalizedUrl,
-        'key': anonKey.trim(),
-      },
-    ).toString();
-  }
-
-  /// Parses a `nouvella://connect?url=...&key=...` link into a validated
-  /// [ServerConfig] or throws [ServerConfigValidationException].
-  factory ServerConfig.fromConnectionUri(String raw) {
-    final uri = Uri.tryParse(raw.trim());
-    if (uri == null || uri.scheme != 'nouvella' || uri.host != 'connect') {
-      throw const ServerConfigValidationException(
-        'Ungültiger Verbindungslink (erwartet: nouvella://connect?url=...&key=...).',
-      );
-    }
-    final url = uri.queryParameters['url'] ?? '';
-    final key = uri.queryParameters['key'] ?? '';
-    return ServerConfig.custom(serverUrl: url, anonKey: key);
-  }
-
   Map<String, dynamic> toJson() => {
         'serverUrl': normalizedUrl,
         'anonKey': anonKey.trim(),

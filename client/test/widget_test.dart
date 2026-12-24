@@ -7,11 +7,12 @@ import 'package:nouvella/core/storage/secure_storage.dart';
 import 'package:nouvella/features/circles/circle_name_store.dart';
 import 'package:nouvella/features/e2ee/circle_key_store.dart';
 import 'package:nouvella/features/widgets_sync/home_widget_bridge.dart';
-import 'package:nouvella/features/widgets_sync/in_memory_backend_adapter.dart';
 import 'package:nouvella/features/widgets_sync/local_widget_store.dart';
 
+import 'support/in_memory_backend_adapter.dart';
+
 void main() {
-  testWidgets('NouvellaApp shows self-hosting setup when unconfigured',
+  testWidgets('NouvellaApp shows clean server setup when unconfigured',
       (WidgetTester tester) async {
     final controller = AppController(
       configStore: InMemoryServerConfigStore(),
@@ -28,18 +29,14 @@ void main() {
 
     expect(find.text('Nouvella einrichten'), findsOneWidget);
     expect(find.text('Verbinden & Speichern'), findsOneWidget);
+    expect(find.textContaining('Verbindungslink'), findsNothing);
+    expect(find.textContaining('Offline-Vorschau'), findsNothing);
 
-    // Entering explicit offline preview unlocks the full tab shell
-    final offlineBtn = find.text('Ohne Server testen (Offline-Vorschau)');
-    await tester.scrollUntilVisible(
-      offlineBtn,
-      200,
-      scrollable: find.descendant(
-        of: find.byType(ListView),
-        matching: find.byType(Scrollable),
-      ).first,
-    );
-    await tester.tap(offlineBtn);
+    // Connecting with valid Supabase credentials unlocks the workspace
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(0), 'https://selfhosted.example.org');
+    await tester.enterText(fields.at(1), 'sb_publishable_test_key_123456');
+    await tester.tap(find.text('Verbinden & Speichern'));
     await tester.pumpAndSettle();
 
     expect(find.text('Nouvella'), findsOneWidget);

@@ -1,6 +1,3 @@
-import 'dart:convert';
-import 'dart:typed_data';
-
 import 'package:material_ui/material_ui.dart';
 
 /// A single normalized point (`0.0..1.0` relative to canvas dimensions) so
@@ -36,12 +33,6 @@ class DrawingStroke {
 
   Color get color => Color(colorArgb);
 
-  DrawingStroke copyWithPoint(StrokePoint point) => DrawingStroke(
-        points: <StrokePoint>[...points, point],
-        colorArgb: colorArgb,
-        strokeWidth: strokeWidth,
-      );
-
   Map<String, dynamic> toJson() => {
         'color': colorArgb,
         'width': double.parse(strokeWidth.toStringAsFixed(2)),
@@ -71,18 +62,19 @@ class DrawingDocument {
   final String? caption;
   final int schemaVersion;
 
-  bool get isEmpty => strokes.isEmpty && (caption == null || caption!.trim().isEmpty);
+  bool get isEmpty =>
+      strokes.isEmpty && (caption == null || caption!.trim().isEmpty);
 
   Map<String, dynamic> toJson() => {
         'v': schemaVersion,
         'bg': backgroundColorArgb,
-        if (caption != null && caption!.trim().isNotEmpty) 'caption': caption!.trim(),
+        if (caption != null && caption!.trim().isNotEmpty)
+          'caption': caption!.trim(),
         'strokes': strokes.map((s) => s.toJson()).toList(growable: false),
       };
 
-  Uint8List toUtf8JsonBytes() => Uint8List.fromList(utf8.encode(jsonEncode(toJson())));
-
-  factory DrawingDocument.fromJson(Map<String, dynamic> json) => DrawingDocument(
+  factory DrawingDocument.fromJson(Map<String, dynamic> json) =>
+      DrawingDocument(
         schemaVersion: (json['v'] as num?)?.toInt() ?? 1,
         backgroundColorArgb: (json['bg'] as num?)?.toInt() ?? 0xFFFFFBF2,
         caption: json['caption'] as String?,

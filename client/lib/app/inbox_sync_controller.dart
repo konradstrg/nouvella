@@ -7,8 +7,8 @@ import 'package:nouvella/features/widgets_sync/local_widget_store.dart';
 import 'package:nouvella/features/widgets_sync/relay_sync_service.dart';
 
 /// Focused state controller managing local decrypted inbox messages,
-/// multi-circle realtime subscriptions, incremental sync, TTL pruning, and
-/// native home-widget pinning.
+/// multi-circle realtime subscriptions, incremental sync, and native
+/// home-widget pinning.
 class InboxSyncController extends ChangeNotifier {
   InboxSyncController({
     required this._localWidgetStore,
@@ -24,10 +24,8 @@ class InboxSyncController extends ChangeNotifier {
       <String, StreamSubscription<String>>{};
 
   List<StoredWidgetMessage> _inboxMessages = const <StoredWidgetMessage>[];
-  SyncReport? _lastSyncReport;
 
   List<StoredWidgetMessage> get inboxMessages => _inboxMessages;
-  SyncReport? get lastSyncReport => _lastSyncReport;
   bool get isRealtimeActive => _realtimeSubscriptions.isNotEmpty;
 
   Future<void> loadInitialLocalState() async {
@@ -46,7 +44,6 @@ class InboxSyncController extends ChangeNotifier {
     _backend = backend;
     _syncService = syncService;
     _inboxMessages = initialInbox;
-    _lastSyncReport = null;
     await syncRealtimeSubscriptions(circleIds);
     notifyListeners();
   }
@@ -98,7 +95,6 @@ class InboxSyncController extends ChangeNotifier {
       circleId: circleId,
       forceFullSync: forceFullSync,
     );
-    _lastSyncReport = report;
     _inboxMessages = await syncService.loadValidLocalMessages();
     notifyListeners();
     return report;
@@ -115,7 +111,6 @@ class InboxSyncController extends ChangeNotifier {
 
     var totalDecrypted = 0;
     var totalPruned = 0;
-    SyncReport? latestReport;
     for (final circleId in circleIds) {
       final report = await syncService.syncCircle(
         circleId: circleId,
@@ -124,38 +119,16 @@ class InboxSyncController extends ChangeNotifier {
       );
       totalDecrypted += report.decryptedCount;
       totalPruned += report.prunedExpiredCount;
-      latestReport = report;
     }
 
     if (totalDecrypted > 0 || totalPruned > 0) {
       await syncService.refreshWidgetFromStore(clearIfEmpty: totalPruned > 0);
     }
-    if (latestReport != null) {
-      _lastSyncReport = latestReport;
-    }
     _inboxMessages = await syncService.loadValidLocalMessages();
     notifyListeners();
   }
 
-  Future<int> pruneExpiredMessages() async {
-    final removed = await _localWidgetStore.pruneExpired();
-    if (removed > 0) {
-      await _syncService?.refreshWidgetFromStore(clearIfEmpty: true);
-    }
-    _inboxMessages = await _localWidgetStore.listValid();
-    notifyListeners();
-    return removed;
-  }
-
   Future<bool> requestPinHomeWidget() => _homeWidgetBridge.requestPinWidget();
-
-  Future<void> detach() async {
-    await _cancelAllRealtimeSubscriptions();
-    _backend = null;
-    _syncService = null;
-    _lastSyncReport = null;
-    notifyListeners();
-  }
 
   Future<void> _cancelAllRealtimeSubscriptions() async {
     final subs = List<StreamSubscription<String>>.of(

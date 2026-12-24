@@ -11,7 +11,7 @@ import 'package:nouvella/features/e2ee/cipher_service.dart';
 import 'package:nouvella/features/e2ee/circle_key_store.dart';
 import 'package:nouvella/features/e2ee/encrypted_envelope.dart';
 import 'package:nouvella/features/widgets_sync/home_widget_bridge.dart';
-import 'package:nouvella/features/widgets_sync/in_memory_backend_adapter.dart';
+import 'support/in_memory_backend_adapter.dart';
 import 'package:nouvella/features/widgets_sync/local_widget_store.dart';
 import 'package:nouvella/features/widgets_sync/relay_sync_service.dart';
 

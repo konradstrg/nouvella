@@ -40,7 +40,7 @@ class ServerSettingsScreen extends StatelessWidget {
             SectionCard(
               title: 'Server-Verbindung',
               subtitle: config == null
-                  ? 'Offline-Vorschau aktiv (kein Server konfiguriert)'
+                  ? 'Kein Server konfiguriert'
                   : 'Verbunden mit ${config.normalizedUrl}',
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
