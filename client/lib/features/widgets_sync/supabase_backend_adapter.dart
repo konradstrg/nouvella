@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:nouvella/core/config/server_config.dart';
 import 'package:nouvella/core/storage/secure_storage.dart';
+import 'package:nouvella/core/utils/format_helpers.dart';
 import 'package:nouvella/features/auth/auth_models.dart';
 import 'package:nouvella/features/circles/circle_models.dart';
 import 'package:nouvella/features/circles/invite_code_helper.dart';
@@ -284,12 +285,11 @@ class SupabaseBackendAdapter implements BackendAdapter {
           })
           .toList(growable: false);
 
-      final shortId = id.length > 6 ? id.substring(0, 6) : id;
       return Circle(
         id: id,
         createdBy: map['created_by'] as String,
         createdAt: DateTime.parse(map['created_at'] as String).toUtc(),
-        localName: 'Kreis $shortId',
+        localName: 'Kreis ${shortId(id, maxLength: 6, ellipsis: false)}',
         members: memberList,
       );
     }).toList(growable: false);

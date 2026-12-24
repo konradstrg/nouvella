@@ -1,17 +1,21 @@
-# nouvella
+# WidgetSketch (`nouvella`) – Flutter Client
 
-A new Flutter project.
+Open-Source, E2EE-verschlüsselter Flutter-Client für Android, iOS und Web zum Teilen von Skizzen und Kurznachrichten direkt auf Home-Screen-Widgets.
 
-## Getting Started
+## Schnellstart
 
-This project is a starting point for a Flutter application.
+```bash
+flutter pub get
+flutter analyze
+flutter test
+flutter run
+```
 
-A few resources to get you started if this is your first Flutter project:
+## Architektur & Dokumentation
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+- Projektüberblick & Leitprinzipien: [../README.md](../README.md)
+- Systemarchitektur: [../docs/architecture.md](../docs/architecture.md)
+- E2EE-Bedrohungsmodell: [../docs/e2ee-threat-model.md](../docs/e2ee-threat-model.md)
+- Self-Hosting-Anleitung: [../SELF_HOSTING.md](../SELF_HOSTING.md)
+- Android Home-Widget: [android/app/src/main/ANDROID_WIDGET_GUIDE.md](android/app/src/main/ANDROID_WIDGET_GUIDE.md)
+- iOS WidgetKit Guide: [ios/Runner/WIDGETKIT_GUIDE.md](ios/Runner/WIDGETKIT_GUIDE.md)

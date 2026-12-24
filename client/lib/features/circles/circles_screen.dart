@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nouvella/app/app_controller.dart';
+import 'package:nouvella/core/utils/format_helpers.dart';
 import 'package:nouvella/shared/widgets/section_card.dart';
 
 class CirclesScreen extends StatelessWidget {
@@ -119,150 +120,155 @@ class CirclesScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final circles = controller.circles;
-    final bundle = controller.publicKeyBundle;
-    final selectedCircle = controller.selectedCircle;
-    final keyChangeAlerts = controller.keyChangeAlerts;
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final circles = controller.circles;
+        final bundle = controller.publicKeyBundle;
+        final selectedCircle = controller.selectedCircle;
+        final keyChangeAlerts = controller.keyChangeAlerts;
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        if (keyChangeAlerts.isNotEmpty)
-          SectionCard(
-            title: 'Sicherheitswarnung: Schlüssel geändert',
-            subtitle:
-                'Bitte vergleiche den Fingerprint persönlich mit deinem Kontakt (Neuinstallation oder MITM).',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final alert in keyChangeAlerts) ...[
-                  Text(
-                    'Gerät: ${alert.bundle.deviceId.substring(0, 8)}…',
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                  Text(
-                    'Alt: ${alert.previousFingerprint ?? '-'}',
-                    style: const TextStyle(fontFamily: 'monospace'),
-                  ),
-                  Text(
-                    'Neu: ${alert.currentFingerprint}',
-                    style: const TextStyle(fontFamily: 'monospace'),
-                  ),
-                  const SizedBox(height: 6),
-                  FilledButton.tonalIcon(
-                    onPressed: controller.isBusy
-                        ? null
-                        : () => controller.acceptPeerKeyChange(alert.bundle),
-                    icon: const Icon(Icons.verified_user),
-                    label: const Text('Neuen Schlüssel akzeptieren'),
-                  ),
-                  const Divider(),
-                ],
-              ],
-            ),
-          ),
-        SectionCard(
-          title: 'Mein Gerät (E2EE-Identität)',
-          subtitle:
-              'Ed25519-Identität + signierter X25519-Prekey (nur öffentliche Schlüssel werden geteilt)',
-          trailing: OutlinedButton.icon(
-            onPressed: controller.isBusy
-                ? null
-                : () async {
-                    try {
-                      final updated = await controller.rotateLocalPreKey();
-                      if (!context.mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            'Prekey rotiert (jetzt v${updated.keyVersion}, Identität unverändert).',
-                          ),
-                        ),
-                      );
-                    } catch (e) {
-                      if (!context.mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Rotation fehlgeschlagen: $e')),
-                      );
-                    }
-                  },
-            icon: const Icon(Icons.key),
-            label: const Text('Prekey rotieren'),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SelectableText('Device-ID: ${controller.device?.id ?? '-'}'),
-              const SizedBox(height: 4),
-              SelectableText(
-                'Ed25519-Fingerprint: ${bundle?.shortFingerprint ?? '-'}',
-                style: const TextStyle(fontFamily: 'monospace'),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Prekey-Version: v${bundle?.keyVersion ?? 1} • Signiert: ${bundle?.signedPreKeySignatureBase64 != null ? 'ja' : 'nein'}',
-              ),
-            ],
-          ),
-        ),
-        SectionCard(
-          title: 'Kreise (Paare, Familie, Freunde)',
-          subtitle: 'Unbegrenzt & 100 % Self-Hosted',
-          trailing: FilledButton.tonalIcon(
-            onPressed: () => _showCreateCircleDialog(context),
-            icon: const Icon(Icons.add),
-            label: const Text('Neu'),
-          ),
-          child: circles.isEmpty
-              ? const Text(
-                  'Noch keine Kreise vorhanden. Erstelle einen neuen Kreis oder tritt per Code bei.',
-                )
-              : Column(
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            if (keyChangeAlerts.isNotEmpty)
+              SectionCard(
+                title: 'Sicherheitswarnung: Schlüssel geändert',
+                subtitle:
+                    'Bitte vergleiche den Fingerprint persönlich mit deinem Kontakt (Neuinstallation oder MITM).',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (final circle in circles)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(
-                          circle.id == controller.selectedCircleId
-                              ? Icons.radio_button_checked
-                              : Icons.radio_button_unchecked,
-                        ),
-                        title: Text(circle.localName),
-                        subtitle: Text(
-                          '${circle.members.length} Mitglied(er) • ID: ${circle.id.substring(0, 8)}…',
-                        ),
-                        onTap: () => controller.selectCircle(circle.id),
+                    for (final alert in keyChangeAlerts) ...[
+                      Text(
+                        'Gerät: ${shortId(alert.bundle.deviceId)}',
+                        style: Theme.of(context).textTheme.titleSmall,
                       ),
+                      Text(
+                        'Alt: ${alert.previousFingerprint ?? '-'}',
+                        style: const TextStyle(fontFamily: 'monospace'),
+                      ),
+                      Text(
+                        'Neu: ${alert.currentFingerprint}',
+                        style: const TextStyle(fontFamily: 'monospace'),
+                      ),
+                      const SizedBox(height: 6),
+                      FilledButton.tonalIcon(
+                        onPressed: controller.isBusy
+                            ? null
+                            : () => controller.acceptPeerKeyChange(alert.bundle),
+                        icon: const Icon(Icons.verified_user),
+                        label: const Text('Neuen Schlüssel akzeptieren'),
+                      ),
+                      const Divider(),
+                    ],
                   ],
                 ),
-        ),
-        SectionCard(
-          title: 'Einladungen',
-          subtitle: selectedCircle == null
-              ? 'Wähle einen Kreis oder tritt per Code bei'
-              : 'Aktiver Kreis: ${selectedCircle.localName}',
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              FilledButton.tonalIcon(
-                onPressed: selectedCircle == null || controller.isBusy
-                    ? null
-                    : () => _createAndShowInvite(context),
-                icon: const Icon(Icons.qr_code_2),
-                label: const Text('Einladung erstellen'),
               ),
-              OutlinedButton.icon(
+            SectionCard(
+              title: 'Mein Gerät (E2EE-Identität)',
+              subtitle:
+                  'Ed25519-Identität + signierter X25519-Prekey (nur öffentliche Schlüssel werden geteilt)',
+              trailing: OutlinedButton.icon(
                 onPressed: controller.isBusy
                     ? null
-                    : () => _showJoinByInviteDialog(context),
-                icon: const Icon(Icons.group_add_outlined),
-                label: const Text('Per Code beitreten'),
+                    : () async {
+                        try {
+                          final updated = await controller.rotateLocalPreKey();
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Prekey rotiert (jetzt v${updated.keyVersion}, Identität unverändert).',
+                              ),
+                            ),
+                          );
+                        } catch (e) {
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Rotation fehlgeschlagen: $e')),
+                          );
+                        }
+                      },
+                icon: const Icon(Icons.key),
+                label: const Text('Prekey rotieren'),
               ),
-            ],
-          ),
-        ),
-      ],
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SelectableText('Device-ID: ${controller.device?.id ?? '-'}'),
+                  const SizedBox(height: 4),
+                  SelectableText(
+                    'Ed25519-Fingerprint: ${bundle?.shortFingerprint ?? '-'}',
+                    style: const TextStyle(fontFamily: 'monospace'),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Prekey-Version: v${bundle?.keyVersion ?? 1} • Signiert: ${bundle?.signedPreKeySignatureBase64 != null ? 'ja' : 'nein'}',
+                  ),
+                ],
+              ),
+            ),
+            SectionCard(
+              title: 'Kreise (Paare, Familie, Freunde)',
+              subtitle: 'Unbegrenzt & 100 % Self-Hosted',
+              trailing: FilledButton.tonalIcon(
+                onPressed: () => _showCreateCircleDialog(context),
+                icon: const Icon(Icons.add),
+                label: const Text('Neu'),
+              ),
+              child: circles.isEmpty
+                  ? const Text(
+                      'Noch keine Kreise vorhanden. Erstelle einen neuen Kreis oder tritt per Code bei.',
+                    )
+                  : Column(
+                      children: [
+                        for (final circle in circles)
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(
+                              circle.id == controller.selectedCircleId
+                                  ? Icons.radio_button_checked
+                                  : Icons.radio_button_unchecked,
+                            ),
+                            title: Text(circle.localName),
+                            subtitle: Text(
+                              '${circle.members.length} Mitglied(er) • ID: ${shortId(circle.id)}',
+                            ),
+                            onTap: () => controller.selectCircle(circle.id),
+                          ),
+                      ],
+                    ),
+            ),
+            SectionCard(
+              title: 'Einladungen',
+              subtitle: selectedCircle == null
+                  ? 'Wähle einen Kreis oder tritt per Code bei'
+                  : 'Aktiver Kreis: ${selectedCircle.localName}',
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.tonalIcon(
+                    onPressed: selectedCircle == null || controller.isBusy
+                        ? null
+                        : () => _createAndShowInvite(context),
+                    icon: const Icon(Icons.qr_code_2),
+                    label: const Text('Einladung erstellen'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: controller.isBusy
+                        ? null
+                        : () => _showJoinByInviteDialog(context),
+                    icon: const Icon(Icons.group_add_outlined),
+                    label: const Text('Per Code beitreten'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

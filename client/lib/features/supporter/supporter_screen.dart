@@ -26,40 +26,68 @@ class _SupporterScreenState extends State<SupporterScreen> {
   }
 
   Future<void> _load() async {
-    final status = await widget.billingService.getStatus();
-    final tiers = await widget.billingService.listAvailableTiers();
-    if (!mounted) return;
-    setState(() {
-      _status = status;
-      _tiers = tiers;
-      _loading = false;
-    });
+    try {
+      final status = await widget.billingService.getStatus();
+      final tiers = await widget.billingService.listAvailableTiers();
+      if (!mounted) return;
+      setState(() {
+        _status = status;
+        _tiers = tiers;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Supporter-Status konnte nicht geladen werden: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
   }
 
   Future<void> _selectTier(SupporterTier tier) async {
     setState(() => _loading = true);
-    final updated = await widget.billingService.purchaseVoluntarySupport(tier);
-    if (!mounted) return;
-    setState(() {
-      _status = updated;
-      _loading = false;
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Vielen Dank! Test-Status aktualisiert: ${tier.title}')),
-    );
+    try {
+      final updated = await widget.billingService.purchaseVoluntarySupport(tier);
+      if (!mounted) return;
+      setState(() => _status = updated);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Vielen Dank! Test-Status aktualisiert: ${tier.title}'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Unterstützung fehlgeschlagen: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
   }
 
   Future<void> _restore() async {
     setState(() => _loading = true);
-    final restored = await widget.billingService.restorePurchases();
-    if (!mounted) return;
-    setState(() {
-      _status = restored;
-      _loading = false;
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Supporter-Status geprüft.')),
-    );
+    try {
+      final restored = await widget.billingService.restorePurchases();
+      if (!mounted) return;
+      setState(() => _status = restored);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Supporter-Status geprüft.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Wiederherstellung fehlgeschlagen: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
   }
 
   @override
