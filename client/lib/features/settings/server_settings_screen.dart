@@ -1,13 +1,32 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nouvella/app/app_controller.dart';
 import 'package:nouvella/features/settings/server_config_form.dart';
-import 'package:nouvella/features/supporter/supporter_screen.dart';
+import 'package:nouvella/shared/widgets/codeberg_logo_icon.dart';
 import 'package:nouvella/shared/widgets/section_card.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class ServerSettingsScreen extends StatelessWidget {
   const ServerSettingsScreen({super.key, required this.controller});
 
+  static final Uri _codebergRepoUri = Uri.parse(
+    'https://codeberg.org/konradstrg/nouvella',
+  );
+
   final AppController controller;
+
+  Future<void> _openCodeberg(BuildContext context) async {
+    final launched = await launchUrl(
+      _codebergRepoUri,
+      mode: LaunchMode.externalApplication,
+    );
+    if (!launched && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Codeberg-Link konnte nicht geöffnet werden.'),
+        ),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -67,20 +86,26 @@ class ServerSettingsScreen extends StatelessWidget {
               ),
             ),
             SectionCard(
-              title: 'Open Source & Unterstützung',
-              subtitle: '100 % kostenfrei',
-              child: FilledButton.tonalIcon(
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => SupporterScreen(
-                        billingService: controller.supporterBillingService,
-                      ),
+              title: 'Open Source',
+              subtitle: 'Quellcode & Lizenzen',
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.tonalIcon(
+                    onPressed: () => _openCodeberg(context),
+                    icon: const CodebergLogoIcon(size: 18),
+                    label: const Text('Codeberg'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => showLicensePage(
+                      context: context,
+                      applicationName: 'WidgetSketch',
                     ),
-                  );
-                },
-                icon: const Icon(Icons.favorite_outline),
-                label: const Text('Projekt-Info & freiwillige Unterstützung'),
+                    icon: const Icon(Icons.description_outlined),
+                    label: const Text('Open-Source-Lizenzen'),
+                  ),
+                ],
               ),
             ),
           ],

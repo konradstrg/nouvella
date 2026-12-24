@@ -90,6 +90,19 @@ void main() {
     expect(find.text('Familie'), findsOneWidget);
     expect(controller.selectedCircle?.localName, equals('Familie'));
 
+    // Settings tab exposes Codeberg repository button and Flutter license page
+    await tester.tap(find.text('Einstellungen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Open Source'), findsOneWidget);
+    expect(find.text('Codeberg'), findsOneWidget);
+    expect(find.text('Open-Source-Lizenzen'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Open-Source-Lizenzen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open-Source-Lizenzen'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LicensePage), findsOneWidget);
+
     controller.dispose();
   });
 }
