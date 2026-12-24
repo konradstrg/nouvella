@@ -2,8 +2,7 @@ import 'package:nouvella/core/config/server_config.dart';
 import 'package:nouvella/core/storage/secure_storage.dart';
 import 'package:nouvella/features/auth/auth_service.dart';
 import 'package:nouvella/features/e2ee/cipher_service.dart';
-import 'package:nouvella/features/e2ee/key_manager.dart';
-import 'package:nouvella/features/e2ee/peer_trust_store.dart';
+import 'package:nouvella/features/e2ee/circle_key_store.dart';
 import 'package:nouvella/features/widgets_sync/backend_adapter.dart';
 import 'package:nouvella/features/widgets_sync/home_widget_bridge.dart';
 import 'package:nouvella/features/widgets_sync/local_widget_store.dart';
@@ -13,16 +12,15 @@ import 'package:nouvella/features/widgets_sync/supabase_backend_adapter.dart';
 /// Wired runtime dependency container for a connected backend session.
 ///
 /// Shared by both the foreground [AppController] and the headless
-/// `widgetBackgroundCallback` so both paths use identical cryptographic,
-/// trust-store, and sync configuration.
+/// `widgetBackgroundCallback` so both paths use identical encryption and sync
+/// configuration.
 class SessionRuntime {
   const SessionRuntime({
     required this.backend,
     required this.authService,
     required this.syncService,
-    required this.keyManager,
+    required this.circleKeyStore,
     required this.cipherService,
-    required this.peerTrustStore,
     required this.localWidgetStore,
     required this.homeWidgetBridge,
   });
@@ -30,9 +28,8 @@ class SessionRuntime {
   final BackendAdapter backend;
   final AuthService authService;
   final RelaySyncService syncService;
-  final KeyManager keyManager;
+  final CircleKeyStore circleKeyStore;
   final CipherService cipherService;
-  final PeerTrustStore peerTrustStore;
   final LocalWidgetStore localWidgetStore;
   final HomeWidgetBridge homeWidgetBridge;
 
@@ -47,32 +44,28 @@ class SessionRuntimeFactory {
   static SessionRuntime createForBackend({
     required BackendAdapter backend,
     required SecureStorage secureStorage,
-    required KeyManager keyManager,
+    required CircleKeyStore circleKeyStore,
     required CipherService cipherService,
-    required PeerTrustStore peerTrustStore,
     required LocalWidgetStore localWidgetStore,
     required HomeWidgetBridge homeWidgetBridge,
   }) {
     final authService = AuthService(
       backend: backend,
-      keyManager: keyManager,
       secureStorage: secureStorage,
     );
     final syncService = RelaySyncService(
       backend: backend,
-      keyManager: keyManager,
+      circleKeyStore: circleKeyStore,
       cipherService: cipherService,
       localStore: localWidgetStore,
       widgetBridge: homeWidgetBridge,
-      peerTrustStore: peerTrustStore,
     );
     return SessionRuntime(
       backend: backend,
       authService: authService,
       syncService: syncService,
-      keyManager: keyManager,
+      circleKeyStore: circleKeyStore,
       cipherService: cipherService,
-      peerTrustStore: peerTrustStore,
       localWidgetStore: localWidgetStore,
       homeWidgetBridge: homeWidgetBridge,
     );
@@ -104,9 +97,8 @@ class SessionRuntimeFactory {
     return createForBackend(
       backend: backend,
       secureStorage: storage,
-      keyManager: SecureKeyManager(storage: storage),
-      cipherService: X25519AesGcmCipherService(),
-      peerTrustStore: SharedPrefsPeerTrustStore(),
+      circleKeyStore: SecureCircleKeyStore(storage: storage),
+      cipherService: AesGcmCipherService(),
       localWidgetStore: FileLocalWidgetStore(),
       homeWidgetBridge: bridge,
     );

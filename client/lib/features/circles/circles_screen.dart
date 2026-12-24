@@ -36,30 +36,24 @@ class CirclesScreen extends StatelessWidget {
     try {
       final invite = await controller.createInviteForSelectedCircle();
       if (!context.mounted) return;
-      final fingerprint = controller.publicKeyBundle?.shortFingerprint ?? '-';
+      final token = invite.shareText;
       await showDialog<void>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Einladungscode (24 h gültig)'),
+          title: const Text('Einladungs-Token (24 h gültig)'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Teile diesen Code sicher (z. B. persönlich oder per Messenger). '
-                'Auf dem Server liegt nur der SHA-256-Hash:',
+                'Teile diesen Token per Messenger oder persönlich. '
+                'Er enthält den Einladungscode und den lokalen AES-256-Kreisschlüssel '
+                '(der Server sieht keinen von beiden):',
               ),
               const SizedBox(height: 12),
               SelectableText(
-                invite.code,
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      fontFamily: 'monospace',
-                    ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Dein Public-Key-Fingerprint zum Abgleich:\n$fingerprint',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                token,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       fontFamily: 'monospace',
                     ),
               ),
@@ -68,10 +62,10 @@ class CirclesScreen extends StatelessWidget {
           actions: [
             TextButton.icon(
               onPressed: () async {
-                await Clipboard.setData(ClipboardData(text: invite.code));
+                await Clipboard.setData(ClipboardData(text: token));
                 if (!context.mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Einladungscode kopiert.')),
+                  const SnackBar(content: Text('Einladungs-Token kopiert.')),
                 );
               },
               icon: const Icon(Icons.copy),
@@ -93,20 +87,21 @@ class CirclesScreen extends StatelessWidget {
   }
 
   Future<void> _showJoinByInviteDialog(BuildContext context) async {
-    final rawCode = await showDialog<String>(
+    final rawToken = await showDialog<String>(
       context: context,
       builder: (_) => const _TextInputDialog(
-        title: 'Kreis per Code beitreten',
-        labelText: 'Einladungscode',
-        hintText: 'ABCD-EFGH-JKLM',
+        title: 'Kreis per Token beitreten',
+        labelText: 'Einladungs-Token',
+        hintText: 'ABCD-EFGH-JKLM#...',
+        helperText: 'Enthält Einladungscode und lokalen Kreis-Schlüssel.',
         confirmLabel: 'Beitreten',
-        textCapitalization: TextCapitalization.characters,
+        textCapitalization: TextCapitalization.none,
       ),
     );
 
-    if (rawCode == null || rawCode.isEmpty) return;
+    if (rawToken == null || rawToken.isEmpty) return;
     try {
-      await controller.joinCircleByInvite(rawCode);
+      await controller.joinCircleByInvite(rawToken);
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Kreis erfolgreich beigetreten!')),
@@ -128,7 +123,8 @@ class CirclesScreen extends StatelessWidget {
       builder: (_) => _TextInputDialog(
         title: 'Kreis umbenennen',
         labelText: 'Neuer lokaler Name',
-        helperText: 'Wird nur lokal gespeichert – der Server sieht keinen Klartext.',
+        helperText:
+            'Wird nur lokal gespeichert – der Server sieht keinen Klartext.',
         confirmLabel: 'Speichern',
         initialValue: circle.localName,
       ),
@@ -184,94 +180,15 @@ class CirclesScreen extends StatelessWidget {
       listenable: controller,
       builder: (context, _) {
         final circles = controller.circles;
-        final bundle = controller.publicKeyBundle;
         final selectedCircle = controller.selectedCircle;
-        final keyChangeAlerts = controller.keyChangeAlerts;
 
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            if (keyChangeAlerts.isNotEmpty)
-              SectionCard(
-                title: 'Sicherheitswarnung: Schlüssel geändert',
-                subtitle:
-                    'Bitte vergleiche den Fingerprint persönlich mit deinem Kontakt (Neuinstallation oder MITM).',
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    for (final alert in keyChangeAlerts) ...[
-                      Text(
-                        'Gerät: ${shortId(alert.bundle.deviceId)}',
-                        style: Theme.of(context).textTheme.titleSmall,
-                      ),
-                      Text(
-                        'Alt: ${alert.previousFingerprint ?? '-'}',
-                        style: const TextStyle(fontFamily: 'monospace'),
-                      ),
-                      Text(
-                        'Neu: ${alert.currentFingerprint}',
-                        style: const TextStyle(fontFamily: 'monospace'),
-                      ),
-                      const SizedBox(height: 6),
-                      FilledButton.tonalIcon(
-                        onPressed: controller.isBusy
-                            ? null
-                            : () => controller.acceptPeerKeyChange(alert.bundle),
-                        icon: const Icon(Icons.verified_user),
-                        label: const Text('Neuen Schlüssel akzeptieren'),
-                      ),
-                      const Divider(),
-                    ],
-                  ],
-                ),
-              ),
-            SectionCard(
-              title: 'Mein Gerät (E2EE-Identität)',
-              subtitle:
-                  'Ed25519-Identität + signierter X25519-Prekey (nur öffentliche Schlüssel werden geteilt)',
-              trailing: OutlinedButton.icon(
-                onPressed: controller.isBusy
-                    ? null
-                    : () async {
-                        try {
-                          final updated = await controller.rotateLocalPreKey();
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                'Prekey rotiert (jetzt v${updated.keyVersion}, Identität unverändert).',
-                              ),
-                            ),
-                          );
-                        } catch (e) {
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('Rotation fehlgeschlagen: $e')),
-                          );
-                        }
-                      },
-                icon: const Icon(Icons.key),
-                label: const Text('Prekey rotieren'),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SelectableText('Device-ID: ${controller.device?.id ?? '-'}'),
-                  const SizedBox(height: 4),
-                  SelectableText(
-                    'Ed25519-Fingerprint: ${bundle?.shortFingerprint ?? '-'}',
-                    style: const TextStyle(fontFamily: 'monospace'),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Prekey-Version: v${bundle?.keyVersion ?? 1} • Signiert: ${bundle?.signedPreKeySignatureBase64 != null ? 'ja' : 'nein'}',
-                  ),
-                ],
-              ),
-            ),
             SectionCard(
               title: 'Kreise (Paare, Familie, Freunde)',
-              subtitle: 'Unbegrenzt & 100 % Self-Hosted',
+              subtitle:
+                  'AES-256-GCM pro Kreis – der Server sieht nur verschlüsselte Daten',
               trailing: FilledButton.tonalIcon(
                 onPressed: () => _showCreateCircleDialog(context),
                 icon: const Icon(Icons.add),
@@ -279,7 +196,7 @@ class CirclesScreen extends StatelessWidget {
               ),
               child: circles.isEmpty
                   ? const Text(
-                      'Noch keine Kreise vorhanden. Erstelle einen neuen Kreis oder tritt per Code bei.',
+                      'Noch keine Kreise vorhanden. Erstelle einen neuen Kreis oder tritt per Token bei.',
                     )
                   : Column(
                       children: [
@@ -301,8 +218,8 @@ class CirclesScreen extends StatelessWidget {
                                 if (action == 'rename') {
                                   _showRenameCircleDialog(context, circle);
                                 } else if (action == 'remove') {
-                                  final isOwner =
-                                      circle.createdBy == controller.session?.userId;
+                                  final isOwner = circle.createdBy ==
+                                      controller.session?.userId;
                                   _confirmRemoveCircle(
                                     context,
                                     circle,
@@ -311,8 +228,8 @@ class CirclesScreen extends StatelessWidget {
                                 }
                               },
                               itemBuilder: (_) {
-                                final isOwner =
-                                    circle.createdBy == controller.session?.userId;
+                                final isOwner = circle.createdBy ==
+                                    controller.session?.userId;
                                 return <PopupMenuEntry<String>>[
                                   const PopupMenuItem<String>(
                                     value: 'rename',
@@ -321,7 +238,9 @@ class CirclesScreen extends StatelessWidget {
                                   PopupMenuItem<String>(
                                     value: 'remove',
                                     child: Text(
-                                      isOwner ? 'Kreis löschen' : 'Kreis verlassen',
+                                      isOwner
+                                          ? 'Kreis löschen'
+                                          : 'Kreis verlassen',
                                     ),
                                   ),
                                 ];
@@ -335,7 +254,7 @@ class CirclesScreen extends StatelessWidget {
             SectionCard(
               title: 'Einladungen',
               subtitle: selectedCircle == null
-                  ? 'Wähle einen Kreis oder tritt per Code bei'
+                  ? 'Wähle einen Kreis oder tritt per Token bei'
                   : 'Aktiver Kreis: ${selectedCircle.localName}',
               child: Wrap(
                 spacing: 8,
@@ -353,9 +272,16 @@ class CirclesScreen extends StatelessWidget {
                         ? null
                         : () => _showJoinByInviteDialog(context),
                     icon: const Icon(Icons.group_add_outlined),
-                    label: const Text('Per Code beitreten'),
+                    label: const Text('Per Token beitreten'),
                   ),
                 ],
+              ),
+            ),
+            SectionCard(
+              title: 'Mein Gerät',
+              subtitle: 'Anonyme Geräte-ID für deinen Relay-Server',
+              child: SelectableText(
+                'Device-ID: ${controller.device?.id ?? '-'}',
               ),
             ),
           ],

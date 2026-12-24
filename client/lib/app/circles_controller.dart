@@ -1,33 +1,29 @@
 import 'package:flutter/foundation.dart';
 import 'package:nouvella/features/circles/circle_models.dart';
 import 'package:nouvella/features/circles/circle_name_store.dart';
-import 'package:nouvella/features/e2ee/key_manager.dart';
-import 'package:nouvella/features/e2ee/peer_trust_store.dart';
+import 'package:nouvella/features/circles/invite_code_helper.dart';
+import 'package:nouvella/features/e2ee/circle_key_store.dart';
 import 'package:nouvella/features/widgets_sync/backend_adapter.dart';
 
 /// Focused state controller for circle membership, local circle names,
-/// circle selection, invite flows, and TOFU peer key-change alerts.
+/// per-circle AES-256 keys, selection, and invite flows.
 class CirclesController extends ChangeNotifier {
   CirclesController({
     required this._circleNameStore,
-    required this._peerTrustStore,
+    required this._circleKeyStore,
   });
 
   final CircleNameStore _circleNameStore;
-  final PeerTrustStore _peerTrustStore;
+  final CircleKeyStore _circleKeyStore;
 
   List<Circle> _circles = const <Circle>[];
   String? _selectedCircleId;
-  final Map<String, PeerTrustEvaluation> _keyChangeAlertsByDevice =
-      <String, PeerTrustEvaluation>{};
 
   List<Circle> get circles => _circles;
   String? get selectedCircleId => _selectedCircleId;
   Circle? get selectedCircle =>
       _circles.where((c) => c.id == _selectedCircleId).firstOrNull;
-  List<PeerTrustEvaluation> get keyChangeAlerts =>
-      List<PeerTrustEvaluation>.unmodifiable(_keyChangeAlertsByDevice.values);
-  PeerTrustStore get peerTrustStore => _peerTrustStore;
+  CircleKeyStore get circleKeyStore => _circleKeyStore;
 
   Future<List<Circle>> applyLocalNames(List<Circle> circles) async {
     final savedNames = await _circleNameStore.loadAll();
@@ -49,6 +45,7 @@ class CirclesController extends ChangeNotifier {
       final defaultName = offline ? 'Offline-Kreis' : 'Mein Kreis';
       final defaultCircle = await backend.createCircle(localName: defaultName);
       await _circleNameStore.setName(defaultCircle.id, defaultName);
+      await _circleKeyStore.generateAndSaveKey(defaultCircle.id);
       loaded = <Circle>[defaultCircle];
     }
     return loaded;
@@ -56,8 +53,8 @@ class CirclesController extends ChangeNotifier {
 
   void setCircles(List<Circle> circles, {String? selectId}) {
     _circles = circles;
-    _selectedCircleId = selectId ?? (circles.isNotEmpty ? circles.first.id : null);
-    _keyChangeAlertsByDevice.clear();
+    _selectedCircleId =
+        selectId ?? (circles.isNotEmpty ? circles.first.id : null);
     notifyListeners();
   }
 
@@ -71,17 +68,46 @@ class CirclesController extends ChangeNotifier {
     final trimmed = name.trim();
     final created = await backend.createCircle(localName: trimmed);
     await _circleNameStore.setName(created.id, trimmed);
+    await _circleKeyStore.generateAndSaveKey(created.id);
     _circles = await applyLocalNames(await backend.listCircles());
     _selectedCircleId = created.id;
     notifyListeners();
     return created;
   }
 
+  /// Creates a server-side invite and embeds the circle's local AES-256 key
+  /// into [CircleInvite.shareableToken] (`CODE#<key>`).
+  Future<CircleInvite> createInviteForSelectedCircle(
+    BackendAdapter backend, {
+    int ttlHours = 24,
+    int maxUses = 5,
+  }) async {
+    final circleId = _selectedCircleId;
+    if (circleId == null) {
+      throw StateError('Bitte zuerst einen Kreis auswählen.');
+    }
+    final circleKey = await _circleKeyStore.getOrCreateKey(circleId);
+    final invite = await backend.createCircleInvite(
+      circleId: circleId,
+      ttlHours: ttlHours,
+      maxUses: maxUses,
+    );
+    final token = InviteCodeHelper.formatShareableToken(
+      code: invite.code,
+      circleKeyBytes: circleKey,
+    );
+    return invite.copyWith(shareableToken: token);
+  }
+
+  /// Parses a `CODE#<key>` invite token, redeems ONLY the invite code on the
+  /// server, and saves the circle's AES-256 key locally in [CircleKeyStore].
   Future<String> joinCircleByInvite(
     BackendAdapter backend,
-    String rawCode,
+    String rawToken,
   ) async {
-    final joinedCircleId = await backend.joinCircleByInvite(rawCode);
+    final parsed = InviteCodeHelper.parseShareableToken(rawToken);
+    final joinedCircleId = await backend.joinCircleByInvite(parsed.code);
+    await _circleKeyStore.saveKey(joinedCircleId, parsed.circleKeyBytes);
     _circles = await applyLocalNames(await backend.listCircles());
     _selectedCircleId = joinedCircleId;
     notifyListeners();
@@ -100,11 +126,13 @@ class CirclesController extends ChangeNotifier {
 
   Future<void> leaveCircle(BackendAdapter backend, String circleId) async {
     await backend.leaveCircle(circleId);
+    await _circleKeyStore.deleteKey(circleId);
     await _reloadAfterRemoval(backend, removedCircleId: circleId);
   }
 
   Future<void> deleteCircle(BackendAdapter backend, String circleId) async {
     await backend.deleteCircle(circleId);
+    await _circleKeyStore.deleteKey(circleId);
     await _reloadAfterRemoval(backend, removedCircleId: circleId);
   }
 
@@ -120,28 +148,9 @@ class CirclesController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void recordKeyChangeAlerts(Iterable<PeerTrustEvaluation> alerts) {
-    var changed = false;
-    for (final alert in alerts) {
-      _keyChangeAlertsByDevice[alert.bundle.deviceId] = alert;
-      changed = true;
-    }
-    if (changed) {
-      notifyListeners();
-    }
-  }
-
-  Future<void> acceptPeerKeyChange(PublicKeyBundle bundle) async {
-    await _peerTrustStore.acceptKeyChange(bundle);
-    await _peerTrustStore.markVerified(bundle.deviceId);
-    _keyChangeAlertsByDevice.remove(bundle.deviceId);
-    notifyListeners();
-  }
-
   void reset() {
     _circles = const <Circle>[];
     _selectedCircleId = null;
-    _keyChangeAlertsByDevice.clear();
     notifyListeners();
   }
 }

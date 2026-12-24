@@ -24,21 +24,10 @@ class SyncInboxScreen extends StatelessWidget {
       builder: (context, _) {
         final messages = controller.inboxMessages;
         final report = controller.lastSyncReport;
-        final keyChangeAlerts = controller.keyChangeAlerts;
 
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            if (keyChangeAlerts.isNotEmpty)
-              SectionCard(
-                title: 'Sicherheitswarnung (${keyChangeAlerts.length})',
-                subtitle:
-                    'Mindestens ein Kontakt-Gerät hat seinen Identitätsschlüssel geändert.',
-                child: const Text(
-                  'Nachrichten dieses Geräts werden blockiert, bis du den neuen '
-                  'Fingerprint im Tab „Kreise“ überprüft und akzeptiert hast.',
-                ),
-              ),
             SectionCard(
               title: 'Widget-Sync & TTL-Bereinigung',
               subtitle:

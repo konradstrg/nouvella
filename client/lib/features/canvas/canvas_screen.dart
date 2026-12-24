@@ -75,8 +75,9 @@ class _CanvasScreenState extends State<CanvasScreen> {
 
     try {
       final exported = await _exporter.exportAll(doc, width: 320, height: 320);
-      final localPair =
-          await widget.controller.keyManager.getOrCreateDeviceKeyPair();
+      final circleId = widget.controller.selectedCircleId ?? 'local-self-test';
+      final circleKey =
+          await widget.controller.circleKeyStore.getOrCreateKey(circleId);
       final payload = DecryptedPayload(
         type: SketchPayloadType.vectorSketch,
         createdAt: DateTime.now().toUtc(),
@@ -86,17 +87,14 @@ class _CanvasScreenState extends State<CanvasScreen> {
 
       final envelope = await widget.controller.cipherService.encryptEnvelope(
         payload: payload,
-        circleId: widget.controller.selectedCircleId ?? 'local-self-test',
+        circleId: circleId,
         senderDeviceId: widget.controller.device?.id ?? 'local-device',
-        recipientDeviceId: widget.controller.device?.id ?? 'local-device',
-        recipientPublicKeyBase64: localPair.preKeyPublicBase64,
-        senderKeyPair: localPair,
+        circleKeyBytes: circleKey,
       );
 
       final decrypted = await widget.controller.cipherService.decryptEnvelope(
         envelope: envelope,
-        recipientKeyPair: localPair,
-        expectedSenderIdentityPublicKeyBase64: localPair.identityPublicKeyBase64,
+        circleKeyBytes: circleKey,
       );
 
       if (!mounted) return;
@@ -135,14 +133,11 @@ class _CanvasScreenState extends State<CanvasScreen> {
     );
 
     try {
-      final recipients =
-          await widget.controller.sendPayloadToSelectedCircle(payload);
+      await widget.controller.sendPayloadToSelectedCircle(payload);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Verschlüsselt gesendet ($recipients Geräte-Envelope${recipients == 1 ? '' : 's'}).',
-          ),
+        const SnackBar(
+          content: Text('Verschlüsselt an den Kreis gesendet.'),
         ),
       );
       _clear();

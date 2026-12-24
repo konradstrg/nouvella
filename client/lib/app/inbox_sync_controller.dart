@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:nouvella/features/e2ee/peer_trust_store.dart';
 import 'package:nouvella/features/widgets_sync/backend_adapter.dart';
 import 'package:nouvella/features/widgets_sync/home_widget_bridge.dart';
 import 'package:nouvella/features/widgets_sync/local_widget_store.dart';
@@ -14,16 +13,13 @@ class InboxSyncController extends ChangeNotifier {
   InboxSyncController({
     required this._localWidgetStore,
     required this._homeWidgetBridge,
-    required this._onKeyChangeAlerts,
   });
 
   final LocalWidgetStore _localWidgetStore;
   final HomeWidgetBridge _homeWidgetBridge;
-  final void Function(List<PeerTrustEvaluation> alerts) _onKeyChangeAlerts;
 
   BackendAdapter? _backend;
   RelaySyncService? _syncService;
-  String? _localDeviceId;
   final Map<String, StreamSubscription<String>> _realtimeSubscriptions =
       <String, StreamSubscription<String>>{};
 
@@ -43,14 +39,12 @@ class InboxSyncController extends ChangeNotifier {
   Future<void> attachRuntime({
     required BackendAdapter backend,
     required RelaySyncService syncService,
-    required String localDeviceId,
     required List<StoredWidgetMessage> initialInbox,
     required Iterable<String> circleIds,
   }) async {
     await _cancelAllRealtimeSubscriptions();
     _backend = backend;
     _syncService = syncService;
-    _localDeviceId = localDeviceId;
     _inboxMessages = initialInbox;
     _lastSyncReport = null;
     await syncRealtimeSubscriptions(circleIds);
@@ -95,28 +89,19 @@ class InboxSyncController extends ChangeNotifier {
     String circleId, {
     bool forceFullSync = false,
   }) async {
-    final localDeviceId = _localDeviceId;
     final syncService = _syncService;
-    if (localDeviceId == null || syncService == null) {
+    if (syncService == null) {
       return null;
     }
 
     final report = await syncService.syncCircle(
       circleId: circleId,
-      localDeviceId: localDeviceId,
       forceFullSync: forceFullSync,
     );
     _lastSyncReport = report;
-    if (report.keyChangeAlerts.isNotEmpty) {
-      _onKeyChangeAlerts(report.keyChangeAlerts);
-    }
     _inboxMessages = await syncService.loadValidLocalMessages();
     notifyListeners();
     return report;
-  }
-
-  void resetSyncCursors() {
-    _syncService?.resetSyncCursor();
   }
 
   Future<int> pruneExpiredMessages() async {
@@ -135,7 +120,6 @@ class InboxSyncController extends ChangeNotifier {
     await _cancelAllRealtimeSubscriptions();
     _backend = null;
     _syncService = null;
-    _localDeviceId = null;
     _lastSyncReport = null;
     notifyListeners();
   }

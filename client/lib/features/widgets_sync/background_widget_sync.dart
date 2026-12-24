@@ -16,14 +16,13 @@ Future<void> widgetBackgroundCallback(Uri? uri) async {
   }
 
   try {
-    final identity = await runtime.authService.initializeDevice();
+    await runtime.authService.initializeDevice();
     final circles = await runtime.backend.listCircles();
     var totalPruned = 0;
 
     for (final circle in circles) {
       final report = await runtime.syncService.syncCircle(
         circleId: circle.id,
-        localDeviceId: identity.device.id,
         updateWidget: false,
       );
       totalPruned += report.prunedExpiredCount;
