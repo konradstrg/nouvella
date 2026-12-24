@@ -54,7 +54,7 @@ class _CanvasScreenState extends State<CanvasScreen> {
     if (doc.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Bitte erst zeichnen oder eine Kurznachricht eingeben.'),
+          content: Text('Bitte erst zeichnen oder eine Botschaft eingeben.'),
         ),
       );
       return;
@@ -69,11 +69,15 @@ class _CanvasScreenState extends State<CanvasScreen> {
       strokeDocumentJson: doc.strokes.isEmpty ? null : doc.toJson(),
     );
 
+    final circleName = widget.controller.selectedCircle?.localName;
     try {
       await widget.controller.sendPayloadToSelectedCircle(payload);
       if (!mounted) return;
+      final confirmation = circleName != null && circleName.trim().isNotEmpty
+          ? 'An $circleName gesendet.'
+          : 'Gesendet.';
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('An den Kreis gesendet.')),
+        SnackBar(content: Text(confirmation)),
       );
       _canvasController.clear();
       _captionController.clear();

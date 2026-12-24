@@ -100,6 +100,7 @@ void main() {
         backendFactory: (cfg) => InMemoryBackendAdapter(serverConfig: cfg),
       );
       await appController.initialize();
+      await appController.createCircle('Familie');
 
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -119,6 +120,7 @@ void main() {
         find.byType(SingleChildScrollView),
       );
       expect(colorScrollView.scrollDirection, equals(Axis.horizontal));
+      expect(find.text('Familie'), findsOneWidget);
       expect(find.text('Deine Botschaft (optional)'), findsOneWidget);
       expect(find.textContaining('Kreis:'), findsNothing);
 
@@ -135,6 +137,14 @@ void main() {
 
       final undoButtonAfter = tester.widget<IconButton>(undoFinder);
       expect(undoButtonAfter.onPressed, isNotNull);
+
+      // Clear stroke, send a message, and verify circle-named confirmation SnackBar
+      await tester.tap(find.widgetWithIcon(IconButton, Icons.delete_outline));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Hallo!');
+      await tester.tap(find.text('Senden'));
+      await tester.pumpAndSettle();
+      expect(find.text('An Familie gesendet.'), findsOneWidget);
 
       appController.dispose();
     });
