@@ -68,7 +68,7 @@ class _WidgetSketchAppState extends State<WidgetSketchApp> {
     return MaterialApp(
       title: 'WidgetSketch',
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF0F766E)),
+        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFFD97706)),
         useMaterial3: true,
       ),
       home: !_controller.isInitialized
@@ -120,7 +120,7 @@ class _WidgetSketchAppState extends State<WidgetSketchApp> {
                       NavigationDestination(
                         icon: Icon(Icons.settings_outlined),
                         selectedIcon: Icon(Icons.settings),
-                        label: 'Server',
+                        label: 'Einstellungen',
                       ),
                     ],
                   ),

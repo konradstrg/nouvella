@@ -46,7 +46,7 @@ void main() {
     expect(find.text('Zeichnen'), findsOneWidget);
     expect(find.text('Kreise'), findsOneWidget);
     expect(find.text('Widget'), findsOneWidget);
-    expect(find.text('Server'), findsOneWidget);
+    expect(find.text('Einstellungen'), findsOneWidget);
 
     controller.dispose();
   });
