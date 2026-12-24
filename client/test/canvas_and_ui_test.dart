@@ -69,14 +69,25 @@ void main() {
 
       controller.undo();
       expect(controller.hasStrokes, isFalse);
+      expect(controller.canRedo, isTrue);
 
+      controller.redo();
+      expect(controller.hasStrokes, isTrue);
+      expect(controller.canRedo, isFalse);
+      expect(controller.committedStrokes.length, equals(1));
+
+      // Starting a new stroke after undo clears the redo history
+      controller.undo();
+      expect(controller.canRedo, isTrue);
       controller.startStroke(
         const StrokePoint(x: 0.2, y: 0.2),
         colorArgb: 0xFFE11D48,
         strokeWidth: 4.0,
       );
+      expect(controller.canRedo, isFalse);
       controller.clear();
       expect(controller.hasStrokes, isFalse);
+      expect(controller.canRedo, isFalse);
       expect(controller.isDrawing, isFalse);
 
       controller.dispose();
@@ -129,14 +140,37 @@ void main() {
 
       // Vertical drag must be captured as a stroke (enabling Undo)
       final undoFinder = find.widgetWithIcon(IconButton, Icons.undo);
-      final undoButtonBefore = tester.widget<IconButton>(undoFinder);
-      expect(undoButtonBefore.onPressed, isNull);
+      final redoFinder = find.widgetWithIcon(IconButton, Icons.redo);
+      final eraserFinder = find.byTooltip('Radiergummi');
+      expect(tester.widget<IconButton>(undoFinder).onPressed, isNull);
+      expect(tester.widget<IconButton>(redoFinder).onPressed, isNull);
+      expect(eraserFinder, findsOneWidget);
 
       await tester.drag(canvasFinder, const Offset(0, 120));
       await tester.pumpAndSettle();
 
-      final undoButtonAfter = tester.widget<IconButton>(undoFinder);
-      expect(undoButtonAfter.onPressed, isNotNull);
+      expect(tester.widget<IconButton>(undoFinder).onPressed, isNotNull);
+      expect(tester.widget<IconButton>(redoFinder).onPressed, isNull);
+
+      // Undo enables Redo, and Redo restores the stroke
+      await tester.tap(undoFinder);
+      await tester.pumpAndSettle();
+      expect(tester.widget<IconButton>(undoFinder).onPressed, isNull);
+      expect(tester.widget<IconButton>(redoFinder).onPressed, isNotNull);
+
+      await tester.tap(redoFinder);
+      await tester.pumpAndSettle();
+      expect(tester.widget<IconButton>(undoFinder).onPressed, isNotNull);
+      expect(tester.widget<IconButton>(redoFinder).onPressed, isNull);
+
+      // Toggling eraser switches active drawing color to canvas background
+      await tester.tap(eraserFinder);
+      await tester.pumpAndSettle();
+      final canvasWithEraser = tester.widget<DrawingCanvas>(canvasFinder);
+      expect(
+        canvasWithEraser.selectedColor,
+        equals(canvasWithEraser.backgroundColor),
+      );
 
       // Clear stroke, send a message, and verify circle-named confirmation SnackBar
       await tester.tap(find.widgetWithIcon(IconButton, Icons.delete_outline));

@@ -10,6 +10,7 @@ import 'package:nouvella/features/canvas/stroke_models.dart';
 /// drawing.
 class DrawingCanvasController extends ChangeNotifier {
   final List<DrawingStroke> _committedStrokes = <DrawingStroke>[];
+  final List<DrawingStroke> _redoStrokes = <DrawingStroke>[];
   List<StrokePoint>? _activePoints;
   int _activeColorArgb = 0xFF1F2937;
   double _activeStrokeWidth = 5.0;
@@ -25,12 +26,14 @@ class DrawingCanvasController extends ChangeNotifier {
   bool get hasStrokes =>
       _committedStrokes.isNotEmpty ||
       (_activePoints != null && _activePoints!.isNotEmpty);
+  bool get canRedo => _redoStrokes.isNotEmpty;
 
   void startStroke(
     StrokePoint point, {
     required int colorArgb,
     required double strokeWidth,
   }) {
+    _redoStrokes.clear();
     _activeColorArgb = colorArgb;
     _activeStrokeWidth = strokeWidth;
     _activePoints = <StrokePoint>[point];
@@ -75,13 +78,24 @@ class DrawingCanvasController extends ChangeNotifier {
       return;
     }
     if (_committedStrokes.isEmpty) return;
-    _committedStrokes.removeLast();
+    _redoStrokes.add(_committedStrokes.removeLast());
+    notifyListeners();
+  }
+
+  void redo() {
+    if (_redoStrokes.isEmpty) return;
+    _committedStrokes.add(_redoStrokes.removeLast());
     notifyListeners();
   }
 
   void clear() {
-    if (_committedStrokes.isEmpty && _activePoints == null) return;
+    if (_committedStrokes.isEmpty &&
+        _redoStrokes.isEmpty &&
+        _activePoints == null) {
+      return;
+    }
     _committedStrokes.clear();
+    _redoStrokes.clear();
     _activePoints = null;
     notifyListeners();
   }

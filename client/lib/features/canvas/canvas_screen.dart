@@ -14,6 +14,8 @@ class CanvasScreen extends StatefulWidget {
 }
 
 class _CanvasScreenState extends State<CanvasScreen> {
+  static const Color _canvasBackgroundColor = Color(0xFFFFFBF2);
+
   static const List<Color> _palette = <Color>[
     Color(0xFF1F2937),
     Color(0xFF6B7280),
@@ -31,13 +33,16 @@ class _CanvasScreenState extends State<CanvasScreen> {
     Color(0xFF0D9488),
     Color(0xFF059669),
     Color(0xFF65A30D),
-    Color(0xFFFFFBF2),
   ];
 
   final DrawingCanvasController _canvasController = DrawingCanvasController();
   Color _selectedColor = _palette.first;
+  bool _isErasing = false;
   double _strokeWidth = 5.0;
   final TextEditingController _captionController = TextEditingController();
+
+  Color get _activeDrawingColor =>
+      _isErasing ? _canvasBackgroundColor : _selectedColor;
 
   @override
   void dispose() {
@@ -124,11 +129,35 @@ class _CanvasScreenState extends State<CanvasScreen> {
                   children: [
                     IconButton(
                       visualDensity: VisualDensity.compact,
+                      isSelected: _isErasing,
+                      style: _isErasing
+                          ? IconButton.styleFrom(
+                              backgroundColor:
+                                  theme.colorScheme.primaryContainer,
+                              foregroundColor:
+                                  theme.colorScheme.onPrimaryContainer,
+                            )
+                          : null,
+                      onPressed: () =>
+                          setState(() => _isErasing = !_isErasing),
+                      tooltip: 'Radiergummi',
+                      icon: const _EraserIcon(size: 20),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
                       onPressed: _canvasController.hasStrokes
                           ? _canvasController.undo
                           : null,
                       tooltip: 'Rückgängig',
                       icon: const Icon(Icons.undo),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _canvasController.canRedo
+                          ? _canvasController.redo
+                          : null,
+                      tooltip: 'Wiederholen',
+                      icon: const Icon(Icons.redo),
                     ),
                     IconButton(
                       visualDensity: VisualDensity.compact,
@@ -148,8 +177,9 @@ class _CanvasScreenState extends State<CanvasScreen> {
             child: Center(
               child: DrawingCanvas(
                 controller: _canvasController,
-                selectedColor: _selectedColor,
+                selectedColor: _activeDrawingColor,
                 strokeWidth: _strokeWidth,
+                backgroundColor: _canvasBackgroundColor,
               ),
             ),
           ),
@@ -165,7 +195,10 @@ class _CanvasScreenState extends State<CanvasScreen> {
                     ),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(18),
-                      onTap: () => setState(() => _selectedColor = _palette[i]),
+                      onTap: () => setState(() {
+                        _selectedColor = _palette[i];
+                        _isErasing = false;
+                      }),
                       child: Container(
                         width: 32,
                         height: 32,
@@ -173,10 +206,12 @@ class _CanvasScreenState extends State<CanvasScreen> {
                           color: _palette[i],
                           shape: BoxShape.circle,
                           border: Border.all(
-                            color: _selectedColor == _palette[i]
+                            color: !_isErasing && _selectedColor == _palette[i]
                                 ? theme.colorScheme.primary
                                 : theme.colorScheme.outlineVariant,
-                            width: _selectedColor == _palette[i] ? 3 : 1.5,
+                            width: !_isErasing && _selectedColor == _palette[i]
+                                ? 3
+                                : 1.5,
                           ),
                         ),
                       ),
@@ -196,10 +231,13 @@ class _CanvasScreenState extends State<CanvasScreen> {
                     width: _strokeWidth.clamp(4.0, 18.0),
                     height: _strokeWidth.clamp(4.0, 18.0),
                     decoration: BoxDecoration(
-                      color: _selectedColor,
+                      color: _activeDrawingColor,
                       shape: BoxShape.circle,
                       border: Border.all(
-                        color: theme.colorScheme.outlineVariant,
+                        color: _isErasing
+                            ? theme.colorScheme.primary
+                            : theme.colorScheme.outlineVariant,
+                        width: _isErasing ? 1.5 : 1,
                       ),
                     ),
                   ),
@@ -247,4 +285,65 @@ class _CanvasScreenState extends State<CanvasScreen> {
       ),
     );
   }
+}
+
+/// Crisp vector eraser icon using the ambient [IconTheme] color.
+class _EraserIcon extends StatelessWidget {
+  const _EraserIcon({this.size = 20});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = IconTheme.of(context).color ??
+        Theme.of(context).colorScheme.onSurface;
+    return SizedBox.square(
+      dimension: size,
+      child: CustomPaint(
+        painter: _EraserIconPainter(color: color),
+      ),
+    );
+  }
+}
+
+class _EraserIconPainter extends CustomPainter {
+  const _EraserIconPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.shortestSide / 24.0;
+    canvas.save();
+    canvas.scale(s, s);
+
+    final strokePaint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    // Angled eraser block outline
+    final body = Path()
+      ..moveTo(15.2, 4.3)
+      ..lineTo(20.5, 9.6)
+      ..lineTo(10.6, 19.5)
+      ..lineTo(6.3, 19.5)
+      ..lineTo(3.5, 16.7)
+      ..close();
+    canvas.drawPath(body, strokePaint);
+
+    // Dividing line between eraser halves
+    canvas.drawLine(const Offset(9.4, 10.1), const Offset(14.7, 15.4), strokePaint);
+
+    // Ground baseline
+    canvas.drawLine(const Offset(10.6, 19.5), const Offset(20.5, 19.5), strokePaint);
+
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _EraserIconPainter oldDelegate) =>
+      oldDelegate.color != color;
 }
