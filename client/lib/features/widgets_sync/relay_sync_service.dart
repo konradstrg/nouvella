@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -21,11 +22,13 @@ class SyncReport {
     required this.skippedCount,
     required this.prunedExpiredCount,
     required this.widgetUpdated,
+    this.alreadySyncedCount = 0,
     this.keyChangeAlerts = const <PeerTrustEvaluation>[],
   });
 
   final int fetchedEnvelopes;
   final int decryptedCount;
+  final int alreadySyncedCount;
   final int skippedCount;
   final int prunedExpiredCount;
   final bool widgetUpdated;
@@ -36,7 +39,8 @@ class SyncReport {
 /// 1. Verifies recipient Ed25519-signed prekeys and TOFU trust state before encrypting.
 /// 2. Offloads large payloads (> 48 KiB) to private bucket `encrypted-blobs`.
 /// 3. Signs & encrypts outgoing envelopes (v2) per recipient device.
-/// 4. Fetches incoming envelopes, verifies sender Ed25519 signature, decrypts
+/// 4. Incrementally fetches incoming envelopes (deduplicated against local store
+///    and serialized per circle), verifies sender Ed25519 signatures, decrypts
 ///    inline or offloaded blobs, prunes expired TTLs, and updates the home widget.
 class RelaySyncService {
   RelaySyncService({
@@ -65,6 +69,22 @@ class RelaySyncService {
   /// Payloads larger than this byte threshold are encrypted symmetrically and
   /// uploaded to private storage bucket `encrypted-blobs`.
   final int blobOffloadThresholdBytes;
+
+  final Map<String, DateTime> _lastSyncedAtByCircle = <String, DateTime>{};
+  final Map<String, Future<SyncReport>> _inFlightSyncs =
+      <String, Future<SyncReport>>{};
+  final Set<String> _pendingResyncCircles = <String>{};
+  final Set<String> _pendingForceFullSync = <String>{};
+  String? _lastPublishedWidgetMessageId;
+
+  /// Clears incremental sync watermarks (e.g. after approving a peer key change).
+  void resetSyncCursor([String? circleId]) {
+    if (circleId == null) {
+      _lastSyncedAtByCircle.clear();
+    } else {
+      _lastSyncedAtByCircle.remove(circleId);
+    }
+  }
 
   /// Encrypts [payload] for every verified & trusted device key bundle in
   /// [circleId] and uploads the resulting v2 signed envelopes to the relay.
@@ -186,14 +206,72 @@ class RelaySyncService {
   }
 
   /// Fetches encrypted envelopes for [circleId], verifies sender Ed25519
-  /// signatures & TOFU trust, decrypts inline or offloaded blobs, prunes
-  /// expired local items, and updates the native home widget.
+  /// signatures & TOFU trust, skips already stored messages, decrypts inline
+  /// or offloaded blobs, prunes expired local items, and optionally updates
+  /// the native home widget.
+  ///
+  /// Concurrent calls for the same [circleId] are serialized and coalesced so
+  /// rapid realtime bursts cannot race on decryption or local file persistence.
   Future<SyncReport> syncCircle({
     required String circleId,
     required String localDeviceId,
+    bool forceFullSync = false,
+    bool updateWidget = true,
+  }) {
+    final existing = _inFlightSyncs[circleId];
+    if (existing != null) {
+      _pendingResyncCircles.add(circleId);
+      if (forceFullSync) {
+        _pendingForceFullSync.add(circleId);
+      }
+      return existing.then((report) {
+        final active = _inFlightSyncs[circleId];
+        if (active != null) {
+          return active;
+        }
+        if (_pendingResyncCircles.remove(circleId)) {
+          final force = _pendingForceFullSync.remove(circleId);
+          return syncCircle(
+            circleId: circleId,
+            localDeviceId: localDeviceId,
+            forceFullSync: force,
+            updateWidget: updateWidget,
+          );
+        }
+        return report;
+      });
+    }
+
+    Future<SyncReport> execute() async {
+      try {
+        return await _runSyncCircle(
+          circleId: circleId,
+          localDeviceId: localDeviceId,
+          forceFullSync: forceFullSync,
+          updateWidget: updateWidget,
+        );
+      } finally {
+        _inFlightSyncs.remove(circleId);
+      }
+    }
+
+    final future = execute();
+    _inFlightSyncs[circleId] = future;
+    return future;
+  }
+
+  Future<SyncReport> _runSyncCircle({
+    required String circleId,
+    required String localDeviceId,
+    required bool forceFullSync,
+    required bool updateWidget,
   }) async {
     final localKeyPair = await _keyManager.getOrCreateDeviceKeyPair();
-    final envelopes = await _backend.fetchEncryptedEnvelopes(circleId: circleId);
+    final sinceCursor = forceFullSync ? null : _lastSyncedAtByCircle[circleId];
+    final envelopes = await _backend.fetchEncryptedEnvelopes(
+      circleId: circleId,
+      since: sinceCursor,
+    );
     final bundles = await _backend.fetchCircleKeyBundles(circleId);
 
     final keyChangeAlerts = <PeerTrustEvaluation>[];
@@ -220,13 +298,26 @@ class RelaySyncService {
       trustedIdentityByDevice[bundle.deviceId] = bundle.identityPublicKeyBase64;
     }
 
-    var decryptedCount = 0;
+    final newlyDecrypted = <StoredWidgetMessage>[];
+    var alreadySyncedCount = 0;
     var skippedCount = 0;
+    DateTime? latestEnvelopeCreatedAt;
 
     for (final envelope in envelopes) {
+      if (latestEnvelopeCreatedAt == null ||
+          envelope.createdAt.isAfter(latestEnvelopeCreatedAt)) {
+        latestEnvelopeCreatedAt = envelope.createdAt;
+      }
+
       if (envelope.recipientDeviceId != null &&
           envelope.recipientDeviceId != localDeviceId) {
         skippedCount++;
+        continue;
+      }
+
+      // Skip already decrypted & persisted envelopes without re-downloading blobs
+      if (await _localStore.contains(envelope.id)) {
+        alreadySyncedCount++;
         continue;
       }
 
@@ -273,7 +364,7 @@ class RelaySyncService {
           }
         }
 
-        await _localStore.save(
+        newlyDecrypted.add(
           StoredWidgetMessage(
             messageId: envelope.id,
             circleId: envelope.circleId,
@@ -283,7 +374,6 @@ class RelaySyncService {
             expiresAt: envelope.expiresAt,
           ),
         );
-        decryptedCount++;
       } on CryptoException {
         skippedCount++;
       } catch (_) {
@@ -291,18 +381,57 @@ class RelaySyncService {
       }
     }
 
+    if (newlyDecrypted.isNotEmpty) {
+      await _localStore.saveAll(newlyDecrypted);
+    }
+
+    // Advance incremental watermark only when no messages are waiting on
+    // unapproved key changes or unknown bundles (minus a 1s overlap window so
+    // same-timestamp inserts are never missed; dedup handles overlap).
+    if (latestEnvelopeCreatedAt != null &&
+        skippedCount == 0 &&
+        keyChangeAlerts.isEmpty) {
+      _lastSyncedAtByCircle[circleId] =
+          latestEnvelopeCreatedAt.subtract(const Duration(seconds: 1));
+    }
+
     final pruned = await _localStore.pruneExpired();
+    var widgetUpdated = false;
+    if (updateWidget) {
+      widgetUpdated = await refreshWidgetFromStore(clearIfEmpty: pruned > 0);
+    }
+
+    return SyncReport(
+      fetchedEnvelopes: envelopes.length,
+      decryptedCount: newlyDecrypted.length,
+      alreadySyncedCount: alreadySyncedCount,
+      skippedCount: skippedCount,
+      prunedExpiredCount: pruned,
+      widgetUpdated: widgetUpdated,
+      keyChangeAlerts: keyChangeAlerts,
+    );
+  }
+
+  /// Publishes the latest valid locally stored sketch to the native home-screen
+  /// widget, skipping redundant renders/IPC when the latest message has not
+  /// changed. Returns `true` if the native widget was updated or cleared.
+  Future<bool> refreshWidgetFromStore({bool clearIfEmpty = false}) async {
     final validMessages = await _localStore.listValid();
 
-    var widgetUpdated = false;
     if (validMessages.isNotEmpty) {
       final latest = validMessages.first;
+      if (_lastPublishedWidgetMessageId == latest.messageId) {
+        return false;
+      }
+
       Uint8List? renderedPng;
       if (latest.payload.pngBytesBase64 != null) {
         renderedPng = base64Decode(latest.payload.pngBytesBase64!);
       } else if (latest.payload.strokeDocumentJson != null) {
         try {
-          final doc = DrawingDocument.fromJson(latest.payload.strokeDocumentJson!);
+          final doc = DrawingDocument.fromJson(
+            latest.payload.strokeDocumentJson!,
+          );
           renderedPng = await _canvasExporter.renderToPngBytes(doc);
         } catch (_) {
           // Headless test environments without rasterizer may skip PNG rendering.
@@ -318,20 +447,17 @@ class RelaySyncService {
           imageBytes: renderedPng,
         ),
       );
-      widgetUpdated = true;
-    } else if (pruned > 0) {
-      await _widgetBridge.clearWidget();
-      widgetUpdated = true;
+      _lastPublishedWidgetMessageId = latest.messageId;
+      return true;
     }
 
-    return SyncReport(
-      fetchedEnvelopes: envelopes.length,
-      decryptedCount: decryptedCount,
-      skippedCount: skippedCount,
-      prunedExpiredCount: pruned,
-      widgetUpdated: widgetUpdated,
-      keyChangeAlerts: keyChangeAlerts,
-    );
+    if (clearIfEmpty || _lastPublishedWidgetMessageId != null) {
+      await _widgetBridge.clearWidget();
+      _lastPublishedWidgetMessageId = null;
+      return true;
+    }
+
+    return false;
   }
 
   Future<List<StoredWidgetMessage>> loadValidLocalMessages() =>

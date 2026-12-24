@@ -55,12 +55,16 @@ Future<void> widgetBackgroundCallback(Uri? uri) async {
     );
 
     final circles = await backend.listCircles();
+    var totalPruned = 0;
     for (final circle in circles) {
-      await syncService.syncCircle(
+      final report = await syncService.syncCircle(
         circleId: circle.id,
         localDeviceId: identity.device.id,
+        updateWidget: false,
       );
+      totalPruned += report.prunedExpiredCount;
     }
+    await syncService.refreshWidgetFromStore(clearIfEmpty: totalPruned > 0);
   } catch (e) {
     debugPrint('WidgetSketch background sync failed: $e');
   } finally {
