@@ -15,6 +15,9 @@ import de.konradstrg.nouvella.R
 import es.antonborri.home_widget.HomeWidgetBackgroundReceiver
 import es.antonborri.home_widget.HomeWidgetProvider
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 
 /**
  * WidgetSketch (Nouvella) - Android Home-Screen AppWidgetProvider.
@@ -23,7 +26,8 @@ import java.io.File
  * in `HomeWidgetPreferences`. Private E2EE keys never enter SharedPreferences.
  *
  * Features:
- * - Safe Bitmap downscaling (<= 512px) to prevent RemoteViews TransactionTooLargeException
+ * - Safe Bitmap downscaling (<= 512px) and native bitmap recycling
+ * - Local-timezone timestamp formatting for ISO-8601 UTC values
  * - Tap widget body to open MainActivity
  * - Tap refresh icon to trigger headless Dart E2EE background sync via HomeWidgetBackgroundReceiver
  */
@@ -49,62 +53,76 @@ class SketchWidgetReceiver : HomeWidgetProvider() {
 
         val bitmap = decodeDownscaledBitmap(imagePath)
         val hasCaption = !caption.isNullOrEmpty()
+        val shortTime = formatShortLocalTimestamp(updatedAtRaw)
+        val hasTimestamp = shortTime.isNotEmpty()
         val hasContent = bitmap != null || hasCaption
 
-        for (widgetId in appWidgetIds) {
-            val views = RemoteViews(context.packageName, R.layout.sketch_widget_layout)
+        try {
+            for (widgetId in appWidgetIds) {
+                val views = RemoteViews(context.packageName, R.layout.sketch_widget_layout)
 
-            if (bitmap != null) {
-                views.setImageViewBitmap(R.id.widget_sketch_image, bitmap)
-                views.setViewVisibility(R.id.widget_sketch_image, View.VISIBLE)
-            } else {
-                views.setViewVisibility(R.id.widget_sketch_image, View.GONE)
-            }
+                if (bitmap != null) {
+                    views.setImageViewBitmap(R.id.widget_sketch_image, bitmap)
+                    views.setViewVisibility(R.id.widget_sketch_image, View.VISIBLE)
+                } else {
+                    views.setViewVisibility(R.id.widget_sketch_image, View.GONE)
+                }
 
-            views.setViewVisibility(
-                R.id.widget_empty_text,
-                if (hasContent) View.GONE else View.VISIBLE,
-            )
-
-            if (hasCaption) {
-                views.setTextViewText(R.id.widget_caption_text, caption)
-                val shortTime = formatShortTimestamp(updatedAtRaw)
-                views.setTextViewText(R.id.widget_updated_text, shortTime)
                 views.setViewVisibility(
-                    R.id.widget_updated_text,
-                    if (shortTime.isNotEmpty()) View.VISIBLE else View.GONE,
+                    R.id.widget_empty_text,
+                    if (hasContent) View.GONE else View.VISIBLE,
                 )
-                views.setViewVisibility(R.id.widget_caption_container, View.VISIBLE)
-            } else {
-                views.setViewVisibility(R.id.widget_caption_container, View.GONE)
-            }
 
-            // Tap widget body -> open app
-            val launchIntent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            }
-            val launchPendingIntent = PendingIntent.getActivity(
-                context,
-                widgetId,
-                launchIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-            views.setOnClickPendingIntent(R.id.widget_root, launchPendingIntent)
+                val showFooter = hasCaption || (bitmap != null && hasTimestamp)
+                if (showFooter) {
+                    if (hasCaption) {
+                        views.setTextViewText(R.id.widget_caption_text, caption)
+                        views.setViewVisibility(R.id.widget_caption_text, View.VISIBLE)
+                    } else {
+                        views.setViewVisibility(R.id.widget_caption_text, View.GONE)
+                    }
 
-            // Tap refresh button -> run headless Dart sync callback without opening app
-            val refreshIntent = Intent(context, HomeWidgetBackgroundReceiver::class.java).apply {
-                action = ACTION_BACKGROUND
-                data = Uri.parse("nouvella://widget-refresh")
-            }
-            val refreshPendingIntent = PendingIntent.getBroadcast(
-                context,
-                widgetId + 10000,
-                refreshIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-            views.setOnClickPendingIntent(R.id.widget_refresh_button, refreshPendingIntent)
+                    views.setTextViewText(R.id.widget_updated_text, shortTime)
+                    views.setViewVisibility(
+                        R.id.widget_updated_text,
+                        if (hasTimestamp) View.VISIBLE else View.GONE,
+                    )
+                    views.setViewVisibility(R.id.widget_caption_container, View.VISIBLE)
+                } else {
+                    views.setViewVisibility(R.id.widget_caption_container, View.GONE)
+                }
 
-            appWidgetManager.updateAppWidget(widgetId, views)
+                // Tap widget body -> open app
+                val launchIntent = Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                }
+                val launchPendingIntent = PendingIntent.getActivity(
+                    context,
+                    widgetId,
+                    launchIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                views.setOnClickPendingIntent(R.id.widget_root, launchPendingIntent)
+
+                // Tap refresh button -> run headless Dart sync callback without opening app
+                val refreshIntent = Intent(context, HomeWidgetBackgroundReceiver::class.java).apply {
+                    action = ACTION_BACKGROUND
+                    data = Uri.parse("nouvella://widget-refresh")
+                }
+                val refreshPendingIntent = PendingIntent.getBroadcast(
+                    context,
+                    widgetId + 10000,
+                    refreshIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                views.setOnClickPendingIntent(R.id.widget_refresh_button, refreshPendingIntent)
+
+                appWidgetManager.updateAppWidget(widgetId, views)
+            }
+        } finally {
+            if (bitmap != null && !bitmap.isRecycled) {
+                bitmap.recycle()
+            }
         }
     }
 
@@ -133,9 +151,29 @@ class SketchWidgetReceiver : HomeWidgetProvider() {
         }
     }
 
-    private fun formatShortTimestamp(iso: String?): String {
-        if (iso.isNullOrBlank() || iso.length < 16) return ""
-        // Compact UTC timestamp preview (YYYY-MM-DD HH:MM)
-        return iso.substring(0, 16).replace('T', ' ')
+    private fun formatShortLocalTimestamp(iso: String?): String {
+        if (iso.isNullOrBlank()) return ""
+        val trimmed = iso.trim()
+        // Parse UTC ISO-8601 (with or without fractional seconds) into device local time
+        val normalized = trimmed
+            .replace(Regex("\\.\\d+"), "")
+            .removeSuffix("Z")
+        return try {
+            val parser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
+            val parsed = parser.parse(normalized) ?: return fallbackTimestamp(trimmed)
+            val formatter = SimpleDateFormat("dd.MM. HH:mm", Locale.getDefault()).apply {
+                timeZone = TimeZone.getDefault()
+            }
+            formatter.format(parsed)
+        } catch (_: Throwable) {
+            fallbackTimestamp(trimmed)
+        }
+    }
+
+    private fun fallbackTimestamp(raw: String): String {
+        if (raw.length < 16) return ""
+        return raw.substring(0, 16).replace('T', ' ')
     }
 }
