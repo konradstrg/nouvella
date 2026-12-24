@@ -7,6 +7,7 @@ import 'package:nouvella/app/app_controller.dart';
 import 'package:nouvella/core/config/server_config.dart';
 import 'package:nouvella/core/storage/secure_storage.dart';
 import 'package:nouvella/core/utils/format_helpers.dart';
+import 'package:nouvella/features/canvas/canvas_screen.dart';
 import 'package:nouvella/features/canvas/drawing_canvas.dart';
 import 'package:nouvella/features/canvas/stroke_models.dart';
 import 'package:nouvella/features/circles/circle_name_store.dart';
@@ -79,6 +80,63 @@ void main() {
       expect(controller.isDrawing, isFalse);
 
       controller.dispose();
+    });
+
+    testWidgets(
+        'CanvasScreen is non-scrollable and draws vertical strokes reliably',
+        (WidgetTester tester) async {
+      final appController = AppController(
+        configStore: InMemoryServerConfigStore(
+          initialConfig: ServerConfig.custom(
+            serverUrl: 'https://selfhosted.example.org',
+            anonKey: 'sb_publishable_test_key_123456',
+          ),
+        ),
+        secureStorage: InMemorySecureStorage(),
+        circleKeyStore: InMemoryCircleKeyStore(),
+        circleNameStore: InMemoryCircleNameStore(),
+        localWidgetStore: InMemoryLocalWidgetStore(),
+        homeWidgetBridge: NoopHomeWidgetBridge(),
+        backendFactory: (cfg) => InMemoryBackendAdapter(serverConfig: cfg),
+      );
+      await appController.initialize();
+
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: CanvasScreen(controller: appController),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // The drawing screen must not scroll vertically; only the color bar scrolls horizontally
+      expect(find.byType(ListView), findsNothing);
+      final colorScrollView = tester.widget<SingleChildScrollView>(
+        find.byType(SingleChildScrollView),
+      );
+      expect(colorScrollView.scrollDirection, equals(Axis.horizontal));
+      expect(find.text('Deine Botschaft (optional)'), findsOneWidget);
+      expect(find.textContaining('Kreis:'), findsNothing);
+
+      final canvasFinder = find.byType(DrawingCanvas);
+      expect(canvasFinder, findsOneWidget);
+
+      // Vertical drag must be captured as a stroke (enabling Undo)
+      final undoFinder = find.widgetWithIcon(IconButton, Icons.undo);
+      final undoButtonBefore = tester.widget<IconButton>(undoFinder);
+      expect(undoButtonBefore.onPressed, isNull);
+
+      await tester.drag(canvasFinder, const Offset(0, 120));
+      await tester.pumpAndSettle();
+
+      final undoButtonAfter = tester.widget<IconButton>(undoFinder);
+      expect(undoButtonAfter.onPressed, isNotNull);
+
+      appController.dispose();
     });
   });
 

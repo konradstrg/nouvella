@@ -112,7 +112,11 @@ class DrawingCanvasController extends ChangeNotifier {
 
 /// Self-contained 1:1 interactive drawing surface wrapped in a [RepaintBoundary]
 /// so touch updates repaint only the canvas layer.
-class DrawingCanvas extends StatelessWidget {
+///
+/// Uses a raw [Listener] (tracking a single active pointer ID) instead of a
+/// gesture-arena pan recognizer so strokes and dots begin immediately on touch
+/// down without ever competing with scroll gestures.
+class DrawingCanvas extends StatefulWidget {
   const DrawingCanvas({
     super.key,
     required this.controller,
@@ -125,6 +129,13 @@ class DrawingCanvas extends StatelessWidget {
   final Color selectedColor;
   final double strokeWidth;
   final Color backgroundColor;
+
+  @override
+  State<DrawingCanvas> createState() => _DrawingCanvasState();
+}
+
+class _DrawingCanvasState extends State<DrawingCanvas> {
+  int? _activePointerId;
 
   StrokePoint _normalize(Offset localPosition, Size canvasSize) {
     final nx = (localPosition.dx / canvasSize.width).clamp(0.0, 1.0);
@@ -145,26 +156,37 @@ class DrawingCanvas extends StatelessWidget {
                 constraints.maxWidth,
                 constraints.maxHeight,
               );
-              return GestureDetector(
+              return Listener(
                 behavior: HitTestBehavior.opaque,
-                onPanStart: (details) {
-                  controller.startStroke(
-                    _normalize(details.localPosition, canvasSize),
-                    colorArgb: selectedColor.toARGB32(),
-                    strokeWidth: strokeWidth,
+                onPointerDown: (event) {
+                  if (_activePointerId != null) return;
+                  _activePointerId = event.pointer;
+                  widget.controller.startStroke(
+                    _normalize(event.localPosition, canvasSize),
+                    colorArgb: widget.selectedColor.toARGB32(),
+                    strokeWidth: widget.strokeWidth,
                   );
                 },
-                onPanUpdate: (details) {
-                  controller.appendPoint(
-                    _normalize(details.localPosition, canvasSize),
+                onPointerMove: (event) {
+                  if (event.pointer != _activePointerId) return;
+                  widget.controller.appendPoint(
+                    _normalize(event.localPosition, canvasSize),
                   );
                 },
-                onPanEnd: (_) => controller.endStroke(),
-                onPanCancel: controller.endStroke,
+                onPointerUp: (event) {
+                  if (event.pointer != _activePointerId) return;
+                  _activePointerId = null;
+                  widget.controller.endStroke();
+                },
+                onPointerCancel: (event) {
+                  if (event.pointer != _activePointerId) return;
+                  _activePointerId = null;
+                  widget.controller.endStroke();
+                },
                 child: CustomPaint(
                   painter: _LiveDrawingPainter(
-                    controller: controller,
-                    backgroundColor: backgroundColor,
+                    controller: widget.controller,
+                    backgroundColor: widget.backgroundColor,
                   ),
                   size: Size.infinite,
                 ),
