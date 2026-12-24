@@ -6,7 +6,6 @@ import 'package:nouvella/features/auth/auth_models.dart';
 import 'package:nouvella/features/circles/circle_models.dart';
 import 'package:nouvella/features/circles/invite_code_helper.dart';
 import 'package:nouvella/features/e2ee/encrypted_envelope.dart';
-import 'package:nouvella/features/e2ee/key_manager.dart';
 import 'package:nouvella/features/widgets_sync/backend_adapter.dart';
 import 'package:uuid/uuid.dart';
 
@@ -45,7 +44,6 @@ class InMemoryBackendAdapter implements BackendAdapter {
   AuthSession? _session;
   final Map<String, DeviceRegistration> _devices =
       <String, DeviceRegistration>{};
-  final Map<String, PublicKeyBundle> _keyBundles = <String, PublicKeyBundle>{};
   final List<Circle> _circles = <Circle>[];
   final Map<String, _StoredInvite> _invitesByHash = <String, _StoredInvite>{};
   final List<EncryptedEnvelope> _envelopes = <EncryptedEnvelope>[];
@@ -85,21 +83,6 @@ class InMemoryBackendAdapter implements BackendAdapter {
   @override
   Future<void> registerDevice(DeviceRegistration registration) async {
     _devices[registration.id] = registration;
-  }
-
-  @override
-  Future<void> publishKeyBundle(PublicKeyBundle bundle) async {
-    _keyBundles[bundle.deviceId] = bundle;
-  }
-
-  @override
-  Future<List<PublicKeyBundle>> fetchCircleKeyBundles(String circleId) async {
-    final circle = _circles.where((c) => c.id == circleId).firstOrNull;
-    if (circle == null) return const <PublicKeyBundle>[];
-    final memberUserIds = circle.members.map((m) => m.userId).toSet();
-    return _keyBundles.values
-        .where((b) => memberUserIds.contains(b.userId))
-        .toList(growable: false);
   }
 
   @override
@@ -283,9 +266,13 @@ class InMemoryBackendAdapter implements BackendAdapter {
 
   @override
   Future<void> dispose() async {
-    for (final controller in _circleStreams.values) {
-      await controller.close();
-    }
+    final controllers =
+        List<StreamController<String>>.of(_circleStreams.values);
     _circleStreams.clear();
+    for (final controller in controllers) {
+      if (!controller.isClosed) {
+        await controller.close();
+      }
+    }
   }
 }

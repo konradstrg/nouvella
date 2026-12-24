@@ -4,7 +4,6 @@ import 'package:nouvella/core/config/server_config.dart';
 import 'package:nouvella/features/auth/auth_models.dart';
 import 'package:nouvella/features/circles/circle_models.dart';
 import 'package:nouvella/features/e2ee/encrypted_envelope.dart';
-import 'package:nouvella/features/e2ee/key_manager.dart';
 
 /// Result of testing connectivity against a configured backend instance.
 class BackendHealthResult {
@@ -25,7 +24,6 @@ class BackendHealthResult {
 /// - Default community Supabase instance
 /// - Self-hosted Supabase instance (custom URL + anon key)
 /// - In-memory adapter for offline tests & local UI demos
-/// - Future alternative relays (e.g. PocketBase / custom Rust relay)
 abstract class BackendAdapter {
   ServerConfig get serverConfig;
 
@@ -34,10 +32,6 @@ abstract class BackendAdapter {
   Future<AuthSession> signInAnonymously({String? pseudonym});
 
   Future<void> registerDevice(DeviceRegistration registration);
-
-  Future<void> publishKeyBundle(PublicKeyBundle bundle);
-
-  Future<List<PublicKeyBundle>> fetchCircleKeyBundles(String circleId);
 
   Future<Circle> createCircle({required String localName});
 

@@ -60,13 +60,14 @@ class Circle {
 }
 
 /// Short-lived circle invite created by a circle owner.
-/// [code] is ONLY shown locally to share out-of-band; the server stores only
-/// its SHA-256 hash.
+/// [code] and [shareableToken] (`CODE#<circleKey>`) are ONLY shown locally to
+/// share out-of-band; the server stores only the SHA-256 hash of [code].
 class CircleInvite {
   const CircleInvite({
     required this.inviteId,
     required this.circleId,
     required this.code,
+    this.shareableToken,
     required this.expiresAt,
     required this.maxUses,
   });
@@ -74,6 +75,18 @@ class CircleInvite {
   final String inviteId;
   final String circleId;
   final String code;
+  final String? shareableToken;
   final DateTime expiresAt;
   final int maxUses;
+
+  String get shareText => shareableToken ?? code;
+
+  CircleInvite copyWith({String? shareableToken}) => CircleInvite(
+        inviteId: inviteId,
+        circleId: circleId,
+        code: code,
+        shareableToken: shareableToken ?? this.shareableToken,
+        expiresAt: expiresAt,
+        maxUses: maxUses,
+      );
 }

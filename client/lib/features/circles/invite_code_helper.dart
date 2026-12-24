@@ -1,11 +1,14 @@
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:nouvella/features/e2ee/circle_key_store.dart';
 
-/// Generates human-friendly, cryptographically random circle invite codes and
-/// computes their SHA-256 hex digest so the plaintext invite code never hits
-/// the Supabase database.
+/// Generates human-friendly, cryptographically random circle invite codes,
+/// computes their SHA-256 hex digest for the server, and embeds/parses the
+/// circle's local AES-256 key (`CODE#<base64url-key>`) so the key is shared
+/// solely out-of-band and never hits the server.
 class InviteCodeHelper {
   InviteCodeHelper._();
 
@@ -23,6 +26,37 @@ class InviteCodeHelper {
     return '${chars.sublist(0, 4).join()}-'
         '${chars.sublist(4, 8).join()}-'
         '${chars.sublist(8, 12).join()}';
+  }
+
+  /// Combines an invite [code] with the circle's AES-256 key into a single
+  /// copyable out-of-band token (`ABCD-EFGH-JKLM#<key>`).
+  static String formatShareableToken({
+    required String code,
+    required Uint8List circleKeyBytes,
+  }) {
+    final encodedKey = CircleKeyStore.encodeKey(circleKeyBytes);
+    return '$code#$encodedKey';
+  }
+
+  /// Parses a `CODE#<key>` invite token into its server invite code and local
+  /// 32-byte AES circle key.
+  static ({String code, Uint8List circleKeyBytes}) parseShareableToken(
+    String raw,
+  ) {
+    final trimmed = raw.trim();
+    final hashIdx = trimmed.indexOf('#');
+    if (hashIdx <= 0 || hashIdx >= trimmed.length - 1) {
+      throw const FormatException(
+        'Ungültiger Einladungs-Token (erwartet: CODE#SCHLÜSSEL).',
+      );
+    }
+    final code = trimmed.substring(0, hashIdx).trim();
+    final rawKey = trimmed.substring(hashIdx + 1).trim();
+    if (normalize(code).length < 8) {
+      throw const FormatException('Einladungscode ist zu kurz.');
+    }
+    final keyBytes = CircleKeyStore.decodeKey(rawKey);
+    return (code: code, circleKeyBytes: keyBytes);
   }
 
   /// Normalizes user input (uppercase, strips spaces and hyphens).

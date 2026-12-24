@@ -10,7 +10,6 @@ import 'package:nouvella/features/auth/auth_models.dart';
 import 'package:nouvella/features/circles/circle_models.dart';
 import 'package:nouvella/features/circles/invite_code_helper.dart';
 import 'package:nouvella/features/e2ee/encrypted_envelope.dart';
-import 'package:nouvella/features/e2ee/key_manager.dart';
 import 'package:nouvella/features/widgets_sync/backend_adapter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -200,34 +199,6 @@ class SupabaseBackendAdapter implements BackendAdapter {
   @override
   Future<void> registerDevice(DeviceRegistration registration) async {
     await _client.from('devices').upsert(registration.toInsertMap());
-  }
-
-  @override
-  Future<void> publishKeyBundle(PublicKeyBundle bundle) async {
-    await _client.from('key_bundles').upsert(bundle.toMap());
-  }
-
-  @override
-  Future<List<PublicKeyBundle>> fetchCircleKeyBundles(String circleId) async {
-    final memberRows = await _client
-        .from('circle_members')
-        .select('user_id')
-        .eq('circle_id', circleId);
-
-    final userIds = (memberRows as List<dynamic>)
-        .map((row) => (row as Map<String, dynamic>)['user_id'] as String)
-        .toList(growable: false);
-
-    if (userIds.isEmpty) return const <PublicKeyBundle>[];
-
-    final bundleRows = await _client
-        .from('key_bundles')
-        .select()
-        .inFilter('user_id', userIds);
-
-    return (bundleRows as List<dynamic>)
-        .map((row) => PublicKeyBundle.fromMap(row as Map<String, dynamic>))
-        .toList(growable: false);
   }
 
   @override
