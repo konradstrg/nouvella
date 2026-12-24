@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_bg_fill">#1C1917</color>
+    <color name="widget_bg_stroke">#3A3532</color>
+    <color name="widget_caption_text">#F5F0E8</color>
+    <color name="widget_secondary_text">#A8A29E</color>
+    <color name="widget_refresh_bg_fill">#E6292524</color>
+    <color name="widget_refresh_bg_stroke">#44403C</color>
+    <color name="widget_refresh_icon">#E7E5E4</color>
+</resources>

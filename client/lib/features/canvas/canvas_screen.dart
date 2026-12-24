@@ -163,8 +163,8 @@ class _CanvasScreenState extends State<CanvasScreen> {
                       border: Border.all(
                         color: _selectedColor == color
                             ? theme.colorScheme.primary
-                            : Colors.transparent,
-                        width: 3,
+                            : theme.colorScheme.outlineVariant,
+                        width: _selectedColor == color ? 3 : 1.5,
                       ),
                     ),
                   ),

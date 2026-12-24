@@ -105,4 +105,34 @@ void main() {
 
     controller.dispose();
   });
+
+  testWidgets('NouvellaApp follows system brightness for automatic dark mode',
+      (WidgetTester tester) async {
+    final controller = AppController(
+      configStore: InMemoryServerConfigStore(),
+      secureStorage: InMemorySecureStorage(),
+      circleKeyStore: InMemoryCircleKeyStore(),
+      circleNameStore: InMemoryCircleNameStore(),
+      localWidgetStore: InMemoryLocalWidgetStore(),
+      homeWidgetBridge: NoopHomeWidgetBridge(),
+      backendFactory: (config) => InMemoryBackendAdapter(serverConfig: config),
+    );
+
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+
+    await tester.pumpWidget(NouvellaApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(app.themeMode, equals(ThemeMode.system));
+    expect(app.darkTheme?.brightness, equals(Brightness.dark));
+    expect(app.theme?.brightness, equals(Brightness.light));
+
+    final activeTheme = Theme.of(tester.element(find.byType(Scaffold)));
+    expect(activeTheme.brightness, equals(Brightness.dark));
+    expect(activeTheme.textTheme.bodyMedium?.fontFamily, equals('DMSerifDisplay'));
+
+    controller.dispose();
+  });
 }

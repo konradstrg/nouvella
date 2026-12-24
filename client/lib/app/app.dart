@@ -77,15 +77,24 @@ class _NouvellaAppState extends State<NouvellaApp>
     super.dispose();
   }
 
+  static ThemeData _buildTheme(Brightness brightness) {
+    return ThemeData(
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: const Color(0xFFD97706),
+        brightness: brightness,
+      ),
+      fontFamily: 'DMSerifDisplay',
+      useMaterial3: true,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Nouvella',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFFD97706)),
-        fontFamily: 'DMSerifDisplay',
-        useMaterial3: true,
-      ),
+      theme: _buildTheme(Brightness.light),
+      darkTheme: _buildTheme(Brightness.dark),
+      themeMode: ThemeMode.system,
       home: !_controller.isInitialized
           ? const Scaffold(
               body: Center(child: CircularProgressIndicator()),

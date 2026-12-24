@@ -32,7 +32,7 @@
             android:gravity="center"
             android:padding="12dp"
             android:text="Nouvella\nNoch keine Skizze"
-            android:textColor="#6B7280"
+            android:textColor="@color/widget_secondary_text"
             android:textSize="13sp" />
 
         <!-- Message and timestamp positioned cleanly BELOW the canvas -->
@@ -52,7 +52,7 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="2"
-                android:textColor="#1F2937"
+                android:textColor="@color/widget_caption_text"
                 android:textSize="12sp"
                 android:textStyle="bold" />
 
@@ -63,7 +63,7 @@
                 android:layout_marginTop="2dp"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="#6B7280"
+                android:textColor="@color/widget_secondary_text"
                 android:textSize="10sp" />
         </LinearLayout>
 
