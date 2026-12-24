@@ -114,6 +114,23 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return jsonResponse({ error: "Forbidden: caller is not a member of circle" }, 403);
   }
 
+  // Verify the referenced encrypted envelope actually exists, is non-expired
+  // (enforced via RLS SELECT policy), and was sent by caller's device in this circle.
+  const { data: messageRow, error: messageError } = await userClient
+    .from("encrypted_messages")
+    .select("id")
+    .eq("id", payload.message_id)
+    .eq("circle_id", payload.circle_id)
+    .eq("sender_device_id", payload.sender_device_id)
+    .maybeSingle();
+
+  if (messageError || !messageRow) {
+    return jsonResponse(
+      { error: "Forbidden: message not found or not sent by caller device" },
+      403,
+    );
+  }
+
   // 3. Use service_role client to resolve recipient devices (devices table is owner-only under RLS)
   const adminClient = createClient(supabaseUrl, supabaseServiceRoleKey);
 
